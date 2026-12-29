@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   MessageSquareOff,
   PencilLine,
   Plus,
@@ -16,11 +18,13 @@ import {
 import { useBrief } from "@/components/BriefProvider";
 import { CopyButton } from "@/components/CopyButton";
 import { EmptyState } from "@/components/EmptyState";
+import { ReplyReviewPanels } from "@/components/ReplyReviewPanels";
 import { SampleNotice } from "@/components/SampleNotice";
 import { EditedByYouChip, StatusChip } from "@/components/StatusChip";
 import { AREA_META, getSortedQuestions, splitQuestions } from "@/lib/areas";
 import {
   buildBriefRows,
+  CHOICE_LETTERS,
   formatBriefText,
   formatQuestionsText,
 } from "@/lib/brief";
@@ -48,6 +52,16 @@ export function BriefScreen() {
     selectedQuestionIds,
     toggleQuestionSelected,
     setAllQuestionsSelected,
+    pendingConflicts,
+    pendingAdditions,
+    changeHistory,
+    isProcessingReply,
+    replyNotice,
+    replyError,
+    processReply,
+    resolveConflict,
+    resolveAddition,
+    undoChange,
     replyDraft,
     setReplyDraft,
     appendToReply,
@@ -254,23 +268,67 @@ export function BriefScreen() {
               onChange={(event) => setReplyDraft(event.target.value)}
               maxLength={MAX_REQUEST_CHARS}
               rows={5}
-              placeholder="Paste the client's reply here, or click an answer option on the right to draft a message."
-              className="w-full resize-y border-0 bg-transparent p-0 text-base leading-relaxed text-white placeholder:text-white/60 focus:outline-none"
+              disabled={isProcessingReply}
+              placeholder="Paste the client's reply here (e.g. “2B. 5 pages. Need it by 20 January. Also add online payments.”)."
+              className="w-full resize-y border-0 bg-transparent p-0 text-base leading-relaxed text-white placeholder:text-white/60 focus:outline-none disabled:opacity-60"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/30 pt-2 text-xs text-white/80">
-              <span>Reply re-analysis arrives in Stage 4.</span>
+              <span>Codes like 2B are parsed in code first.</span>
               <span className="tabular-nums">
                 {replyDraft.length.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}
               </span>
             </div>
+          </div>
+
+          {replyError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 border-2 border-[#12131a] bg-[#ff8a78] px-3 py-2 text-sm font-medium text-[#12131a]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{replyError}</span>
+            </div>
+          ) : null}
+
+          {replyNotice ? (
+            <p role="status" className="text-sm font-semibold text-[#d8ff4a]">
+              {replyNotice}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={isProcessingReply}
+              onClick={() => void processReply()}
+              className="brut-btn"
+            >
+              {isProcessingReply ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Checking reply...</span>
+                </>
+              ) : (
+                <span>Apply reply</span>
+              )}
+            </button>
           </div>
         </div>
 
         <SampleNotice meta={analysisMeta} onBlue />
       </section>
 
-      {/* Right paper panel: Editable brief rows + Deliverables Checklist + Open questions */}
+      {/* Right paper panel: Reply updates + Editable brief rows + Checklist + Open questions */}
       <section className="space-y-10 bg-paper px-5 py-8 sm:px-10 sm:py-12">
+        <ReplyReviewPanels
+          conflicts={pendingConflicts}
+          additions={pendingAdditions}
+          history={changeHistory}
+          onResolveConflict={resolveConflict}
+          onResolveAddition={resolveAddition}
+          onUndo={undoChange}
+        />
+
         {/* Editable Brief */}
         <div className="stagger-in">
           <h2 className="font-display text-[30px] font-bold leading-tight text-ink">
@@ -632,29 +690,30 @@ export function BriefScreen() {
                               </p>
                               {item.options.length > 0 ? (
                                 <div className="mt-2.5 flex flex-wrap gap-2">
-                                  {item.options.map((option) => {
-                                    const optKey = `${item.id}:${option}`;
+                                  {item.options.slice(0, 3).map((option, optIdx) => {
+                                    const letter = CHOICE_LETTERS[optIdx] ?? "A";
+                                    const code = `${idx + 1}${letter}`;
+                                    const optKey = `${item.id}:${letter}`;
                                     const justAdded = recentlyAddedOption === optKey;
                                     return (
                                       <button
-                                        key={option}
+                                        key={optKey}
                                         type="button"
-                                        onClick={() =>
-                                          handleOptionClick(
-                                            optKey,
-                                            `${AREA_META[item.area].title}: ${option}`,
-                                          )
-                                        }
-                                        className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                        onClick={() => handleOptionClick(optKey, code)}
+                                        title="Adds reply code to the reply box — does not change the brief"
+                                        className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-xs font-semibold transition-colors ${
                                           justAdded
                                             ? "border-[#12131a] bg-[#d8ff4a] text-[#12131a]"
                                             : "border-line text-ink hover:border-ink"
                                         }`}
                                       >
+                                        <span className="inline-flex h-4 w-4 items-center justify-center bg-surface-alt text-[10px] font-bold text-ink">
+                                          {letter}
+                                        </span>
                                         {justAdded ? (
                                           <Check className="h-3 w-3" aria-hidden="true" />
                                         ) : null}
-                                        <span>{justAdded ? "Added" : option}</span>
+                                        <span>{justAdded ? `Added ${code}` : option}</span>
                                       </button>
                                     );
                                   })}

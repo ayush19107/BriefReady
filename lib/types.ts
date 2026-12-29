@@ -66,6 +66,42 @@ export interface ChecklistItem {
   editedByUser: boolean;
 }
 
+export interface ConflictChange {
+  id: string;
+  area: DecisionArea;
+  targetItemId: string;
+  oldItem: BriefItem;
+  newDetail: string;
+  newLabel: Exclude<ItemLabel, "Missing">;
+  newQuote: string;
+  newStart: number;
+  newEnd: number;
+  newQuestion: string;
+  newOptions: string[];
+}
+
+export interface NewAddition {
+  id: string;
+  area: DecisionArea;
+  detail: string;
+  label: Exclude<ItemLabel, "Missing">;
+  quote: string;
+  start: number;
+  end: number;
+  question: string;
+  options: string[];
+}
+
+export interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  summary: string;
+  snapshotItems: BriefItem[];
+  snapshotChecklist: ChecklistItem[];
+  snapshotConflicts: ConflictChange[];
+  snapshotAdditions: NewAddition[];
+}
+
 export type ThemeMode = "light" | "dark";
 
 export interface AnalysisMeta {
@@ -87,5 +123,8 @@ export interface PersistedBriefState {
   checklist: ChecklistItem[];
   questionEdits: QuestionEditsMap;
   selectedQuestionIds: string[];
+  pendingConflicts: ConflictChange[];
+  pendingAdditions: NewAddition[];
+  changeHistory: HistoryEntry[];
   replyDraft: string;
 }

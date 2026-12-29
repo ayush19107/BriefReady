@@ -116,6 +116,8 @@ export function formatChecklistText(
   return lines.join("\n");
 }
 
+export const CHOICE_LETTERS = ["A", "B", "C"] as const;
+
 export function formatQuestionsText(
   items: BriefItem[],
   options?: {
@@ -137,8 +139,12 @@ export function formatQuestionsText(
     const edited = options?.questionEdits?.[item.id]?.trim();
     const text = edited && edited.length > 0 ? edited : item.question;
     const tag = edited && edited.length > 0 ? ` [${EDITED_BY_YOU_LABEL}]` : "";
-    const optSuffix = item.options.length > 0 ? ` (${item.options.join(" / ")})` : "";
-    lines.push(`${index + 1}. [${AREA_META[item.area].title} — ${item.label}]${tag} ${text}${optSuffix}`);
+    lines.push(`${index + 1}. [${AREA_META[item.area].title} — ${item.label}]${tag} ${text}`);
+    const choices = item.options.slice(0, 3);
+    if (choices.length > 0) {
+      const formatted = choices.map((opt, idx) => `${CHOICE_LETTERS[idx]}) ${opt}`).join("   ");
+      lines.push(`   ${formatted}`);
+    }
   });
   return lines.join("\n");
 }

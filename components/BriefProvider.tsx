@@ -10,8 +10,14 @@ import {
   updateChecklistItem as updateChecklistItemPure,
 } from "@/lib/checklist";
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS, STORAGE_KEYS } from "@/lib/constants";
+import {
+  applyConflictResolution,
+  applyLetterAnswers,
+  approveNewAddition,
+  parseLetterAnswers,
+} from "@/lib/reply";
 import { findMatchingSampleByText, getSampleById } from "@/lib/samples";
-import { AnalyzeApiResponseSchema } from "@/lib/schemas";
+import { AnalyzeApiResponseSchema, ReplyApiResponseSchema } from "@/lib/schemas";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import type {
   AnalysisErrorCode,
@@ -19,7 +25,10 @@ import type {
   BriefEditsMap,
   BriefItem,
   ChecklistItem,
+  ConflictChange,
   DecisionArea,
+  HistoryEntry,
+  NewAddition,
   PersistedBriefState,
   QuestionEditsMap,
   ThemeMode,
@@ -44,6 +53,9 @@ const DEFAULT_STATE: PersistedBriefState = {
   checklist: [],
   questionEdits: {},
   selectedQuestionIds: [],
+  pendingConflicts: [],
+  pendingAdditions: [],
+  changeHistory: [],
   replyDraft: "",
 };
 
@@ -60,9 +72,16 @@ interface BriefContextValue {
   items: BriefItem[];
   analysisMeta: AnalysisMeta;
   isAnalyzing: boolean;
+  isProcessingReply: boolean;
+  replyNotice: string;
+  replyError: string;
   selectSample: (sampleId: string) => void;
   loadSavedSampleResult: (sampleId: string) => void;
   analyzeRequest: (textOverride?: string) => Promise<AnalyzeOutcome>;
+  processReply: (rawOverride?: string) => Promise<void>;
+  resolveConflict: (conflictId: string, decision: "keep_old" | "use_new") => void;
+  resolveAddition: (additionId: string, decision: "approve" | "leave_out") => void;
+  undoChange: (entryId: string) => void;
   clearWorkspace: () => void;
   edits: BriefEditsMap;
   saveEdit: (area: DecisionArea, value: string) => void;
@@ -78,6 +97,9 @@ interface BriefContextValue {
   selectedQuestionIds: Set<string>;
   toggleQuestionSelected: (itemId: string) => void;
   setAllQuestionsSelected: (ids: string[]) => void;
+  pendingConflicts: ConflictChange[];
+  pendingAdditions: NewAddition[];
+  changeHistory: HistoryEntry[];
   replyDraft: string;
   setReplyDraft: (value: string) => void;
   appendToReply: (snippet: string) => void;
@@ -115,11 +137,29 @@ function defaultSelectedQuestionIds(items: BriefItem[]): string[] {
   return getSortedQuestions(items).map((item) => item.id);
 }
 
+function makeHistoryEntry(
+  summary: string,
+  prev: PersistedBriefState,
+): HistoryEntry {
+  return {
+    id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    summary,
+    snapshotItems: prev.items,
+    snapshotChecklist: prev.checklist,
+    snapshotConflicts: prev.pendingConflicts,
+    snapshotAdditions: prev.pendingAdditions,
+  };
+}
+
 export function BriefProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [state, setState] = useState<PersistedBriefState>(DEFAULT_STATE);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isProcessingReply, setIsProcessingReply] = useState(false);
+  const [replyNotice, setReplyNotice] = useState("");
+  const [replyError, setReplyError] = useState("");
 
   useEffect(() => {
     const initialTheme = getInitialTheme();
@@ -154,6 +194,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
           ? saved.questionEdits
           : {},
       selectedQuestionIds: safeSelectedQuestions,
+      pendingConflicts: Array.isArray(saved.pendingConflicts) ? saved.pendingConflicts : [],
+      pendingAdditions: Array.isArray(saved.pendingAdditions) ? saved.pendingAdditions : [],
+      changeHistory: Array.isArray(saved.changeHistory) ? saved.changeHistory : [],
       replyDraft: typeof saved.replyDraft === "string" ? saved.replyDraft : "",
     });
     setHydrated(true);
@@ -206,6 +249,8 @@ export function BriefProvider({ children }: { children: ReactNode }) {
   const loadSavedSampleResult = useCallback((sampleId: string) => {
     const sample = getSampleById(sampleId);
     if (!sample) return;
+    setReplyNotice("");
+    setReplyError("");
     setState({
       activeSampleId: sample.id,
       requestText: sample.text,
@@ -223,6 +268,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       checklist: seedChecklistFromItems(sample.items),
       questionEdits: {},
       selectedQuestionIds: defaultSelectedQuestionIds(sample.items),
+      pendingConflicts: [],
+      pendingAdditions: [],
+      changeHistory: [],
       replyDraft: "",
     });
   }, []);
@@ -245,6 +293,8 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       }
 
       setIsAnalyzing(true);
+      setReplyNotice("");
+      setReplyError("");
       setState((prev) => ({
         ...prev,
         requestText: raw,
@@ -296,6 +346,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
             checklist: seedChecklistFromItems(data.items),
             questionEdits: {},
             selectedQuestionIds: defaultSelectedQuestionIds(data.items),
+            pendingConflicts: [],
+            pendingAdditions: [],
+            changeHistory: [],
           }));
           return "ok";
         }
@@ -319,6 +372,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
             checklist: [],
             questionEdits: {},
             selectedQuestionIds: [],
+            pendingConflicts: [],
+            pendingAdditions: [],
+            changeHistory: [],
           }));
           return "not_project_request";
         }
@@ -343,6 +399,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
               checklist: seedChecklistFromItems(matchedSample.items),
               questionEdits: {},
               selectedQuestionIds: defaultSelectedQuestionIds(matchedSample.items),
+              pendingConflicts: [],
+              pendingAdditions: [],
+              changeHistory: [],
               replyDraft: "",
             });
             return "sample_fallback";
@@ -379,7 +438,207 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     [state.requestText],
   );
 
+  const processReply = useCallback(
+    async (rawOverride?: string): Promise<void> => {
+      const replyText = (rawOverride ?? state.replyDraft).trim();
+      if (!replyText) {
+        setReplyError("Paste the client's reply (or a code like 2B) first.");
+        return;
+      }
+
+      setReplyError("");
+      setReplyNotice("");
+      setIsProcessingReply(true);
+
+      try {
+        const orderedQuestions = getSortedQuestions(state.items);
+        const { answers, remainingText } = parseLetterAnswers(replyText, orderedQuestions);
+        const codeApplied = applyLetterAnswers(state.items, answers);
+
+        let nextItems = codeApplied.updatedItems;
+        let newConflicts: ConflictChange[] = [];
+        let newAdditions: NewAddition[] = [];
+        const summaries = [...codeApplied.appliedSummaries];
+        let discardedCount = 0;
+
+        if (remainingText.length >= 4) {
+          const response = await fetch("/api/reply", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              replyText,
+              remainingText,
+              currentItems: nextItems,
+            }),
+          });
+
+          const json: unknown = await response.json();
+          const parsed = ReplyApiResponseSchema.safeParse(json);
+
+          if (!parsed.success) {
+            setReplyError("Unexpected response while checking the reply. Your text is saved — please retry.");
+            return;
+          }
+
+          if (parsed.data.status === "error") {
+            // If letter answers were already parsed in code, still keep them cleanly!
+            if (answers.length > 0) {
+              setState((prev) => ({
+                ...prev,
+                items: nextItems,
+                checklist: seedChecklistFromItems(nextItems),
+                selectedQuestionIds: defaultSelectedQuestionIds(nextItems),
+                changeHistory: [
+                  makeHistoryEntry(summaries.join(" · "), prev),
+                  ...prev.changeHistory,
+                ],
+              }));
+              setReplyNotice(
+                `Applied ${answers.length} letter choice${answers.length === 1 ? "" : "s"} in code, but free-text reply check failed: ${parsed.data.message}`,
+              );
+              return;
+            }
+            setReplyError(parsed.data.message);
+            return;
+          }
+
+          nextItems = parsed.data.updatedItems;
+          newConflicts = parsed.data.conflicts;
+          newAdditions = parsed.data.additions;
+          summaries.push(...parsed.data.appliedSummaries);
+          discardedCount = parsed.data.discardedCount;
+        }
+
+        if (
+          answers.length === 0 &&
+          summaries.length === 0 &&
+          newConflicts.length === 0 &&
+          newAdditions.length === 0
+        ) {
+          setReplyNotice(
+            discardedCount > 0
+              ? `No verified updates found (${discardedCount} unverified quote${discardedCount === 1 ? "" : "s"} discarded).`
+              : "No new answers, conflicts, or additions found in that reply.",
+          );
+          return;
+        }
+
+        const historyLabel =
+          summaries.length > 0
+            ? summaries.join(" · ")
+            : `Reviewed reply (${newConflicts.length} change${newConflicts.length === 1 ? "" : "s"}, ${newAdditions.length} new addition${newAdditions.length === 1 ? "" : "s"})`;
+
+        setState((prev) => ({
+          ...prev,
+          items: nextItems,
+          // Preserve custom user-added/edited checklist entries while refreshing seeded entries.
+          checklist: [
+            ...seedChecklistFromItems(nextItems),
+            ...prev.checklist.filter((entry) => entry.editedByUser),
+          ],
+          selectedQuestionIds: defaultSelectedQuestionIds(nextItems),
+          pendingConflicts: [...prev.pendingConflicts, ...newConflicts],
+          pendingAdditions: [...prev.pendingAdditions, ...newAdditions],
+          changeHistory: [makeHistoryEntry(historyLabel, prev), ...prev.changeHistory],
+        }));
+
+        const parts: string[] = [];
+        if (summaries.length > 0) parts.push(`${summaries.length} updated`);
+        if (newConflicts.length > 0) parts.push(`${newConflicts.length} to compare`);
+        if (newAdditions.length > 0) parts.push(`${newAdditions.length} awaiting approval`);
+        if (discardedCount > 0) parts.push(`${discardedCount} unverified discarded`);
+        setReplyNotice(`Reply checked: ${parts.join(", ")}.`);
+      } catch {
+        setReplyError("Network error while checking the reply. Your reply is saved — please retry.");
+      } finally {
+        setIsProcessingReply(false);
+      }
+    },
+    [state.items, state.replyDraft],
+  );
+
+  const resolveConflict = useCallback(
+    (conflictId: string, decision: "keep_old" | "use_new") => {
+      setState((prev) => {
+        const conflict = prev.pendingConflicts.find((c) => c.id === conflictId);
+        if (!conflict) return prev;
+        const nextItems = applyConflictResolution(prev.items, conflict, decision);
+        const remainingConflicts = prev.pendingConflicts.filter((c) => c.id !== conflictId);
+        const summary =
+          decision === "use_new"
+            ? `Updated confirmed item from reply ("${conflict.newQuote}")`
+            : `Kept original confirmed quote ("${conflict.oldItem.quote}")`;
+
+        return {
+          ...prev,
+          items: nextItems,
+          checklist:
+            decision === "use_new"
+              ? [
+                  ...seedChecklistFromItems(nextItems),
+                  ...prev.checklist.filter((entry) => entry.editedByUser),
+                ]
+              : prev.checklist,
+          pendingConflicts: remainingConflicts,
+          changeHistory: [makeHistoryEntry(summary, prev), ...prev.changeHistory],
+        };
+      });
+    },
+    [],
+  );
+
+  const resolveAddition = useCallback(
+    (additionId: string, decision: "approve" | "leave_out") => {
+      setState((prev) => {
+        const addition = prev.pendingAdditions.find((a) => a.id === additionId);
+        if (!addition) return prev;
+        const nextItems =
+          decision === "approve" ? approveNewAddition(prev.items, addition) : prev.items;
+        const remainingAdditions = prev.pendingAdditions.filter((a) => a.id !== additionId);
+        const summary =
+          decision === "approve"
+            ? `Approved new addition: "${addition.detail}"`
+            : `Left out new addition: "${addition.detail}"`;
+
+        return {
+          ...prev,
+          items: nextItems,
+          checklist:
+            decision === "approve"
+              ? [
+                  ...seedChecklistFromItems(nextItems),
+                  ...prev.checklist.filter((entry) => entry.editedByUser),
+                ]
+              : prev.checklist,
+          pendingAdditions: remainingAdditions,
+          changeHistory: [makeHistoryEntry(summary, prev), ...prev.changeHistory],
+        };
+      });
+    },
+    [],
+  );
+
+  const undoChange = useCallback((entryId: string) => {
+    setState((prev) => {
+      const targetIndex = prev.changeHistory.findIndex((entry) => entry.id === entryId);
+      if (targetIndex === -1) return prev;
+      const entry = prev.changeHistory[targetIndex]!;
+      return {
+        ...prev,
+        items: entry.snapshotItems,
+        checklist: entry.snapshotChecklist,
+        pendingConflicts: entry.snapshotConflicts,
+        pendingAdditions: entry.snapshotAdditions,
+        selectedQuestionIds: defaultSelectedQuestionIds(entry.snapshotItems),
+        changeHistory: prev.changeHistory.slice(targetIndex + 1),
+      };
+    });
+    setReplyNotice("Change undone.");
+  }, []);
+
   const clearWorkspace = useCallback(() => {
+    setReplyNotice("");
+    setReplyError("");
     removeStorage(STORAGE_KEYS.state);
     setState(DEFAULT_STATE);
   }, []);
@@ -473,13 +732,15 @@ export function BriefProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setReplyDraft = useCallback((value: string) => {
+    setReplyError("");
     setState((prev) => ({ ...prev, replyDraft: value.slice(0, MAX_REQUEST_CHARS) }));
   }, []);
 
   const appendToReply = useCallback((snippet: string) => {
+    setReplyError("");
     setState((prev) => {
-      const separator = prev.replyDraft.trim().length === 0 ? "" : "\n";
-      const next = `${prev.replyDraft}${separator}- ${snippet}`.slice(0, MAX_REQUEST_CHARS);
+      const separator = prev.replyDraft.trim().length === 0 ? "" : " ";
+      const next = `${prev.replyDraft}${separator}${snippet}`.slice(0, MAX_REQUEST_CHARS);
       return { ...prev, replyDraft: next };
     });
   }, []);
@@ -510,9 +771,16 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       items: state.items,
       analysisMeta: state.analysisMeta,
       isAnalyzing,
+      isProcessingReply,
+      replyNotice,
+      replyError,
       selectSample,
       loadSavedSampleResult,
       analyzeRequest,
+      processReply,
+      resolveConflict,
+      resolveAddition,
+      undoChange,
       clearWorkspace,
       edits: state.edits,
       saveEdit,
@@ -528,6 +796,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       selectedQuestionIds,
       toggleQuestionSelected,
       setAllQuestionsSelected,
+      pendingConflicts: state.pendingConflicts,
+      pendingAdditions: state.pendingAdditions,
+      changeHistory: state.changeHistory,
       replyDraft: state.replyDraft,
       setReplyDraft,
       appendToReply,
@@ -544,12 +815,22 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       state.edits,
       state.checklist,
       state.questionEdits,
+      state.pendingConflicts,
+      state.pendingAdditions,
+      state.changeHistory,
       state.replyDraft,
       isAnalyzing,
+      isProcessingReply,
+      replyNotice,
+      replyError,
       setRequestText,
       selectSample,
       loadSavedSampleResult,
       analyzeRequest,
+      processReply,
+      resolveConflict,
+      resolveAddition,
+      undoChange,
       clearWorkspace,
       saveEdit,
       clearEdit,
