@@ -1,6 +1,13 @@
 import { AREA_META, getSortedQuestions } from "./areas";
 import { EDITED_BY_YOU_LABEL, TBC_TEXT } from "./constants";
-import { DECISION_AREAS, type BriefEditsMap, type BriefItem, type DecisionArea, type ItemLabel } from "./types";
+import {
+  DECISION_AREAS,
+  type BriefEditsMap,
+  type BriefItem,
+  type DecisionArea,
+  type ItemLabel,
+  type QuestionEditsMap,
+} from "./types";
 
 export interface BriefRow {
   area: DecisionArea;
@@ -111,14 +118,27 @@ export function formatChecklistText(
 
 export function formatQuestionsText(
   items: BriefItem[],
-  options?: { isSample?: boolean },
+  options?: {
+    isSample?: boolean;
+    questionEdits?: QuestionEditsMap;
+    selectedIds?: Set<string>;
+  },
 ): string {
   const sorted = getSortedQuestions(items);
-  if (sorted.length === 0) return "No open questions.";
+  const filtered = options?.selectedIds
+    ? sorted.filter((item) => options.selectedIds!.has(item.id))
+    : sorted;
+
+  if (filtered.length === 0) return "";
+
   const suffix = options?.isSample ? " (Sample)" : "";
   const lines = [`Questions to confirm${suffix}`, ""];
-  sorted.forEach((item, index) => {
-    lines.push(`${index + 1}. [${AREA_META[item.area].title} — ${item.label}] ${item.question}`);
+  filtered.forEach((item, index) => {
+    const edited = options?.questionEdits?.[item.id]?.trim();
+    const text = edited && edited.length > 0 ? edited : item.question;
+    const tag = edited && edited.length > 0 ? ` [${EDITED_BY_YOU_LABEL}]` : "";
+    const optSuffix = item.options.length > 0 ? ` (${item.options.join(" / ")})` : "";
+    lines.push(`${index + 1}. [${AREA_META[item.area].title} — ${item.label}]${tag} ${text}${optSuffix}`);
   });
   return lines.join("\n");
 }

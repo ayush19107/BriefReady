@@ -71,10 +71,22 @@ describe("brief helpers", () => {
     expect(formatted).toContain("- [ ]");
   });
 
-  it("formats open questions for copy", () => {
+  it("formats only selected and edited open questions for copy", () => {
     const bakery = SAMPLE_REQUESTS[0]!;
-    const formatted = formatQuestionsText(bakery.items);
-    expect(formatted).toContain("Questions to confirm");
-    expect(formatted).toContain("1.");
+    const allFormatted = formatQuestionsText(bakery.items);
+    expect(allFormatted).toContain("Questions to confirm");
+    expect(allFormatted).toContain("1.");
+
+    const firstOpen = bakery.items.find((i) => i.label !== "Confirmed")!;
+    const selective = formatQuestionsText(bakery.items, {
+      selectedIds: new Set([firstOpen.id]),
+      questionEdits: { [firstOpen.id]: "Custom wording for the client?" },
+    });
+    expect(selective).toContain(`1. [`);
+    expect(selective).toContain(`[${EDITED_BY_YOU_LABEL}]`);
+    expect(selective).toContain("Custom wording for the client?");
+    expect(selective).not.toContain("2. [");
+
+    expect(formatQuestionsText(bakery.items, { selectedIds: new Set() })).toBe("");
   });
 });

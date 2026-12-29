@@ -5,6 +5,6 @@ export const TBC_TEXT = "To be confirmed";
 export const EDITED_BY_YOU_LABEL = "Edited by you";
 
 export const STORAGE_KEYS = {
-  state: "briefready.stage2.state",
+  state: "briefready.session.state",
   theme: "briefready.theme",
 } as const;

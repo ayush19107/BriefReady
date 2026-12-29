@@ -7,14 +7,14 @@ interface CopyButtonProps {
   text: string;
   label: string;
   copiedLabel?: string;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "on-blue";
   className?: string;
 }
 
 export function CopyButton({
   text,
   label,
-  copiedLabel = "Copied",
+  copiedLabel = "Copied.",
   variant = "secondary",
   className = "",
 }: CopyButtonProps) {
@@ -43,18 +43,18 @@ export function CopyButton({
     }
   }
 
-  const baseStyles =
-    "inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors";
-  const variantStyles =
+  const variantClass =
     variant === "primary"
-      ? "bg-primary text-primary-ink hover:bg-primary-hover"
-      : "border border-border bg-surface text-ink hover:bg-surface-subtle";
+      ? "brut-btn"
+      : variant === "on-blue"
+        ? "brut-btn-on-blue"
+        : "brut-btn-plain";
 
   return (
     <button
       type="button"
       onClick={handleCopy}
-      className={`${baseStyles} ${variantStyles} ${className}`}
+      className={`${variantClass} ${className}`}
       aria-live="polite"
     >
       {status === "copied" ? (

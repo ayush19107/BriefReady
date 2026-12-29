@@ -55,6 +55,17 @@ export interface BriefEdit {
 
 export type BriefEditsMap = Partial<Record<DecisionArea, BriefEdit>>;
 
+export type QuestionEditsMap = Record<string, string>;
+
+export interface ChecklistItem {
+  id: string;
+  area: DecisionArea | "custom";
+  text: string;
+  checked: boolean;
+  isConfirmed: boolean;
+  editedByUser: boolean;
+}
+
 export type ThemeMode = "light" | "dark";
 
 export interface AnalysisMeta {
@@ -73,6 +84,8 @@ export interface PersistedBriefState {
   items: BriefItem[];
   analysisMeta: AnalysisMeta;
   edits: BriefEditsMap;
-  checkedIds: string[];
+  checklist: ChecklistItem[];
+  questionEdits: QuestionEditsMap;
+  selectedQuestionIds: string[];
   replyDraft: string;
 }

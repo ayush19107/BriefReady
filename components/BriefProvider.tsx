@@ -1,17 +1,27 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { getSortedQuestions } from "@/lib/areas";
+import {
+  addChecklistItem as addChecklistItemPure,
+  removeChecklistItem as removeChecklistItemPure,
+  seedChecklistFromItems,
+  toggleChecklistItem as toggleChecklistItemPure,
+  updateChecklistItem as updateChecklistItemPure,
+} from "@/lib/checklist";
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS, STORAGE_KEYS } from "@/lib/constants";
 import { findMatchingSampleByText, getSampleById } from "@/lib/samples";
 import { AnalyzeApiResponseSchema } from "@/lib/schemas";
-import { readStorage, writeStorage } from "@/lib/storage";
+import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import type {
   AnalysisErrorCode,
   AnalysisMeta,
   BriefEditsMap,
   BriefItem,
+  ChecklistItem,
   DecisionArea,
   PersistedBriefState,
+  QuestionEditsMap,
   ThemeMode,
 } from "@/lib/types";
 
@@ -31,7 +41,9 @@ const DEFAULT_STATE: PersistedBriefState = {
   items: [],
   analysisMeta: DEFAULT_META,
   edits: {},
-  checkedIds: [],
+  checklist: [],
+  questionEdits: {},
+  selectedQuestionIds: [],
   replyDraft: "",
 };
 
@@ -39,6 +51,7 @@ export type AnalyzeOutcome = "ok" | "not_project_request" | "sample_fallback" | 
 
 interface BriefContextValue {
   hydrated: boolean;
+  hasWork: boolean;
   theme: ThemeMode;
   toggleTheme: () => void;
   requestText: string;
@@ -54,8 +67,17 @@ interface BriefContextValue {
   edits: BriefEditsMap;
   saveEdit: (area: DecisionArea, value: string) => void;
   clearEdit: (area: DecisionArea) => void;
-  checkedIds: Set<string>;
-  toggleChecklistItem: (id: string) => void;
+  checklist: ChecklistItem[];
+  addChecklistEntry: (text: string) => void;
+  updateChecklistEntry: (id: string, text: string) => void;
+  toggleChecklistEntry: (id: string) => void;
+  removeChecklistEntry: (id: string) => void;
+  questionEdits: QuestionEditsMap;
+  saveQuestionEdit: (itemId: string, value: string) => void;
+  clearQuestionEdit: (itemId: string) => void;
+  selectedQuestionIds: Set<string>;
+  toggleQuestionSelected: (itemId: string) => void;
+  setAllQuestionsSelected: (ids: string[]) => void;
   replyDraft: string;
   setReplyDraft: (value: string) => void;
   appendToReply: (snippet: string) => void;
@@ -89,6 +111,10 @@ function makeErrorMeta(code: AnalysisErrorCode, message: string): AnalysisMeta {
   };
 }
 
+function defaultSelectedQuestionIds(items: BriefItem[]): string[] {
+  return getSortedQuestions(items).map((item) => item.id);
+}
+
 export function BriefProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
@@ -103,17 +129,31 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     const saved = readStorage<Partial<PersistedBriefState>>(STORAGE_KEYS.state, {});
     const safeSample = getSampleById(saved.activeSampleId);
     const safeText = typeof saved.requestText === "string" ? saved.requestText.slice(0, MAX_REQUEST_CHARS) : "";
+    const safeItems = Array.isArray(saved.items) ? saved.items : [];
+    const safeChecklist = Array.isArray(saved.checklist)
+      ? saved.checklist
+      : safeItems.length > 0
+        ? seedChecklistFromItems(safeItems)
+        : [];
+    const safeSelectedQuestions = Array.isArray(saved.selectedQuestionIds)
+      ? saved.selectedQuestionIds.filter((id) => typeof id === "string")
+      : defaultSelectedQuestionIds(safeItems);
 
     setState({
       activeSampleId: safeSample ? safeSample.id : null,
       requestText: safeText,
-      items: Array.isArray(saved.items) ? saved.items : [],
+      items: safeItems,
       analysisMeta:
         saved.analysisMeta && typeof saved.analysisMeta === "object"
           ? { ...DEFAULT_META, ...saved.analysisMeta }
           : DEFAULT_META,
       edits: saved.edits && typeof saved.edits === "object" ? saved.edits : {},
-      checkedIds: Array.isArray(saved.checkedIds) ? saved.checkedIds.filter((id) => typeof id === "string") : [],
+      checklist: safeChecklist,
+      questionEdits:
+        saved.questionEdits && typeof saved.questionEdits === "object"
+          ? saved.questionEdits
+          : {},
+      selectedQuestionIds: safeSelectedQuestions,
       replyDraft: typeof saved.replyDraft === "string" ? saved.replyDraft : "",
     });
     setHydrated(true);
@@ -180,7 +220,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
         sampleTitle: sample.title,
       },
       edits: {},
-      checkedIds: [],
+      checklist: seedChecklistFromItems(sample.items),
+      questionEdits: {},
+      selectedQuestionIds: defaultSelectedQuestionIds(sample.items),
       replyDraft: "",
     });
   }, []);
@@ -251,7 +293,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
               sampleTitle: null,
             },
             edits: {},
-            checkedIds: [],
+            checklist: seedChecklistFromItems(data.items),
+            questionEdits: {},
+            selectedQuestionIds: defaultSelectedQuestionIds(data.items),
           }));
           return "ok";
         }
@@ -272,12 +316,13 @@ export function BriefProvider({ children }: { children: ReactNode }) {
               sampleTitle: null,
             },
             edits: {},
-            checkedIds: [],
+            checklist: [],
+            questionEdits: {},
+            selectedQuestionIds: [],
           }));
           return "not_project_request";
         }
 
-        // Handle error codes cleanly.
         if (data.code === "NO_API_KEY") {
           const matchedSample = findMatchingSampleByText(trimmed);
           if (matchedSample) {
@@ -295,7 +340,9 @@ export function BriefProvider({ children }: { children: ReactNode }) {
                 sampleTitle: matchedSample.title,
               },
               edits: {},
-              checkedIds: [],
+              checklist: seedChecklistFromItems(matchedSample.items),
+              questionEdits: {},
+              selectedQuestionIds: defaultSelectedQuestionIds(matchedSample.items),
               replyDraft: "",
             });
             return "sample_fallback";
@@ -333,6 +380,7 @@ export function BriefProvider({ children }: { children: ReactNode }) {
   );
 
   const clearWorkspace = useCallback(() => {
+    removeStorage(STORAGE_KEYS.state);
     setState(DEFAULT_STATE);
   }, []);
 
@@ -361,14 +409,67 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const toggleChecklistItem = useCallback((id: string) => {
+  const addChecklistEntry = useCallback((text: string) => {
+    setState((prev) => ({
+      ...prev,
+      checklist: addChecklistItemPure(prev.checklist, text),
+    }));
+  }, []);
+
+  const updateChecklistEntry = useCallback((id: string, text: string) => {
+    setState((prev) => ({
+      ...prev,
+      checklist: updateChecklistItemPure(prev.checklist, id, text),
+    }));
+  }, []);
+
+  const toggleChecklistEntry = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      checklist: toggleChecklistItemPure(prev.checklist, id),
+    }));
+  }, []);
+
+  const removeChecklistEntry = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      checklist: removeChecklistItemPure(prev.checklist, id),
+    }));
+  }, []);
+
+  const saveQuestionEdit = useCallback((itemId: string, value: string) => {
+    const cleaned = value.trim();
     setState((prev) => {
-      const exists = prev.checkedIds.includes(id);
-      const checkedIds = exists
-        ? prev.checkedIds.filter((entry) => entry !== id)
-        : [...prev.checkedIds, id];
-      return { ...prev, checkedIds };
+      const next: QuestionEditsMap = { ...prev.questionEdits };
+      if (cleaned.length === 0) {
+        delete next[itemId];
+      } else {
+        next[itemId] = cleaned;
+      }
+      return { ...prev, questionEdits: next };
     });
+  }, []);
+
+  const clearQuestionEdit = useCallback((itemId: string) => {
+    setState((prev) => {
+      const next: QuestionEditsMap = { ...prev.questionEdits };
+      delete next[itemId];
+      return { ...prev, questionEdits: next };
+    });
+  }, []);
+
+  const toggleQuestionSelected = useCallback((itemId: string) => {
+    setState((prev) => {
+      const exists = prev.selectedQuestionIds.includes(itemId);
+      const selectedQuestionIds = exists
+        ? prev.selectedQuestionIds.filter((id) => id !== itemId)
+        : [...prev.selectedQuestionIds, itemId];
+      return { ...prev, selectedQuestionIds };
+    });
+  }, []);
+
+  const setAllQuestionsSelected = useCallback((ids: string[]) => {
+    setState((prev) => ({ ...prev, selectedQuestionIds: ids }));
   }, []);
 
   const setReplyDraft = useCallback((value: string) => {
@@ -383,11 +484,24 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const checkedIds = useMemo(() => new Set(state.checkedIds), [state.checkedIds]);
+  const selectedQuestionIds = useMemo(
+    () => new Set(state.selectedQuestionIds),
+    [state.selectedQuestionIds],
+  );
+
+  const hasWork = useMemo(
+    () =>
+      state.requestText.trim().length > 0 ||
+      state.items.length > 0 ||
+      state.analysisMeta.status !== "idle" ||
+      Object.keys(state.edits).length > 0,
+    [state.requestText, state.items.length, state.analysisMeta.status, state.edits],
+  );
 
   const value = useMemo<BriefContextValue>(
     () => ({
       hydrated,
+      hasWork,
       theme,
       toggleTheme,
       requestText: state.requestText,
@@ -403,14 +517,24 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       edits: state.edits,
       saveEdit,
       clearEdit,
-      checkedIds,
-      toggleChecklistItem,
+      checklist: state.checklist,
+      addChecklistEntry,
+      updateChecklistEntry,
+      toggleChecklistEntry,
+      removeChecklistEntry,
+      questionEdits: state.questionEdits,
+      saveQuestionEdit,
+      clearQuestionEdit,
+      selectedQuestionIds,
+      toggleQuestionSelected,
+      setAllQuestionsSelected,
       replyDraft: state.replyDraft,
       setReplyDraft,
       appendToReply,
     }),
     [
       hydrated,
+      hasWork,
       theme,
       toggleTheme,
       state.requestText,
@@ -418,6 +542,8 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       state.items,
       state.analysisMeta,
       state.edits,
+      state.checklist,
+      state.questionEdits,
       state.replyDraft,
       isAnalyzing,
       setRequestText,
@@ -427,8 +553,15 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       clearWorkspace,
       saveEdit,
       clearEdit,
-      checkedIds,
-      toggleChecklistItem,
+      addChecklistEntry,
+      updateChecklistEntry,
+      toggleChecklistEntry,
+      removeChecklistEntry,
+      saveQuestionEdit,
+      clearQuestionEdit,
+      selectedQuestionIds,
+      toggleQuestionSelected,
+      setAllQuestionsSelected,
       setReplyDraft,
       appendToReply,
     ],

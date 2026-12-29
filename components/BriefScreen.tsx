@@ -2,7 +2,17 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, MessageSquareOff, MessageSquarePlus, PencilLine, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  MessageSquareOff,
+  PencilLine,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useBrief } from "@/components/BriefProvider";
 import { CopyButton } from "@/components/CopyButton";
 import { EmptyState } from "@/components/EmptyState";
@@ -11,11 +21,10 @@ import { EditedByYouChip, StatusChip } from "@/components/StatusChip";
 import { AREA_META, getSortedQuestions, splitQuestions } from "@/lib/areas";
 import {
   buildBriefRows,
-  buildChecklist,
   formatBriefText,
-  formatChecklistText,
   formatQuestionsText,
 } from "@/lib/brief";
+import { formatChecklistItemsText } from "@/lib/checklist";
 import { MAX_REQUEST_CHARS } from "@/lib/constants";
 import type { DecisionArea } from "@/lib/types";
 
@@ -28,8 +37,17 @@ export function BriefScreen() {
     edits,
     saveEdit,
     clearEdit,
-    checkedIds,
-    toggleChecklistItem,
+    checklist,
+    addChecklistEntry,
+    updateChecklistEntry,
+    toggleChecklistEntry,
+    removeChecklistEntry,
+    questionEdits,
+    saveQuestionEdit,
+    clearQuestionEdit,
+    selectedQuestionIds,
+    toggleQuestionSelected,
+    setAllQuestionsSelected,
     replyDraft,
     setReplyDraft,
     appendToReply,
@@ -37,7 +55,16 @@ export function BriefScreen() {
 
   const [editingArea, setEditingArea] = useState<DecisionArea | null>(null);
   const [draftValue, setDraftValue] = useState("");
+
+  const [newChecklistText, setNewChecklistText] = useState("");
+  const [editingChecklistId, setEditingChecklistId] = useState<string | null>(null);
+  const [checklistDraft, setChecklistDraft] = useState("");
+
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
+  const [questionDraft, setQuestionDraft] = useState("");
+
   const [showAllQuestions, setShowAllQuestions] = useState(false);
+  const [recentlyAddedOption, setRecentlyAddedOption] = useState<string | null>(null);
 
   const briefTitle =
     analysisMeta.source === "sample" && analysisMeta.sampleTitle
@@ -45,7 +72,6 @@ export function BriefScreen() {
       : "Client Request";
 
   const briefRows = useMemo(() => buildBriefRows(items, edits), [items, edits]);
-  const checklist = useMemo(() => buildChecklist(items), [items]);
   const sortedQuestions = useMemo(() => getSortedQuestions(items), [items]);
   const { top: topQuestions, rest: extraQuestions } = useMemo(
     () => splitQuestions(sortedQuestions),
@@ -58,17 +84,31 @@ export function BriefScreen() {
     [briefRows, briefTitle, isSample],
   );
   const checklistCopyText = useMemo(
-    () => formatChecklistText(checklist, checkedIds, { isSample }),
-    [checklist, checkedIds, isSample],
+    () => formatChecklistItemsText(checklist, { isSample }),
+    [checklist, isSample],
+  );
+  const selectedQuestionsCount = useMemo(
+    () => sortedQuestions.filter((item) => selectedQuestionIds.has(item.id)).length,
+    [sortedQuestions, selectedQuestionIds],
   );
   const questionsCopyText = useMemo(
-    () => formatQuestionsText(items, { isSample }),
-    [items, isSample],
+    () =>
+      formatQuestionsText(items, {
+        isSample,
+        questionEdits,
+        selectedIds: selectedQuestionIds,
+      }),
+    [items, isSample, questionEdits, selectedQuestionIds],
+  );
+
+  const confirmedCount = useMemo(
+    () => briefRows.filter((row) => row.label === "Confirmed").length,
+    [briefRows],
   );
 
   if (!hydrated) {
     return (
-      <div className="rounded-xl border border-border bg-surface p-8 text-sm text-ink-muted">
+      <div className="mx-auto max-w-4xl p-8 text-base text-soft">
         Loading brief...
       </div>
     );
@@ -76,38 +116,37 @@ export function BriefScreen() {
 
   if (analysisMeta.status === "not_project_request") {
     return (
-      <section
-        aria-labelledby="brief-non-project-heading"
-        className="mx-auto max-w-2xl rounded-xl border border-border bg-surface p-6 sm:p-10"
-      >
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-surface-subtle text-ink-secondary">
-          <MessageSquareOff className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <h1 id="brief-non-project-heading" className="mt-4 text-2xl font-semibold tracking-tight text-ink">
-          No brief generated
-        </h1>
-        <p className="mt-2 text-base leading-relaxed text-ink-secondary">
-          {analysisMeta.nonProjectReason ||
-            "This message did not look like a project request, so BriefReady did not generate a brief."}
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-ink transition-colors hover:bg-primary-hover"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Paste</span>
-          </Link>
-        </div>
-      </section>
+      <div className="split-grid">
+        <section className="flex flex-col gap-6 bg-[#2b35e8] px-5 py-10 text-white sm:px-10 sm:py-12">
+          <div className="flex h-12 w-12 items-center justify-center border-2 border-[#12131a] bg-[#ff8a78] text-[#12131a]">
+            <MessageSquareOff className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-extrabold leading-[1.05]">
+            No brief generated.
+          </h1>
+          <div>
+            <Link href="/" className="brut-btn">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to Paste</span>
+            </Link>
+          </div>
+        </section>
+        <section className="flex flex-col justify-center gap-3 bg-paper px-5 py-10 sm:px-10 sm:py-12">
+          <h2 className="font-display text-[30px] font-bold text-ink">Not a project request</h2>
+          <p className="text-base text-soft">
+            {analysisMeta.nonProjectReason ||
+              "This message did not describe a project to scope, so no brief was created."}
+          </p>
+        </section>
+      </div>
     );
   }
 
   if (analysisMeta.status !== "ready" || items.length === 0) {
     return (
       <EmptyState
-        title="No brief ready yet"
-        description="Analyze a client request on the Paste screen — or load a saved sample — to inspect the editable brief, checklist, prioritized questions, and reply box."
+        title="No brief ready yet."
+        description="Analyze a client request on the Paste screen — or load a saved sample — to edit and copy your brief."
         onSelectSample={loadSavedSampleResult}
       />
     );
@@ -128,51 +167,139 @@ export function BriefScreen() {
     setDraftValue("");
   }
 
+  function handleAddChecklist(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!newChecklistText.trim()) return;
+    addChecklistEntry(newChecklistText);
+    setNewChecklistText("");
+  }
+
+  function beginChecklistEdit(id: string, currentText: string) {
+    setEditingChecklistId(id);
+    setChecklistDraft(currentText);
+  }
+
+  function handleSaveChecklistEdit(id: string) {
+    updateChecklistEntry(id, checklistDraft);
+    setEditingChecklistId(null);
+    setChecklistDraft("");
+  }
+
+  function beginQuestionEdit(id: string, currentText: string) {
+    setEditingQuestionId(id);
+    setQuestionDraft(currentText);
+  }
+
+  function handleSaveQuestionEdit(id: string) {
+    saveQuestionEdit(id, questionDraft);
+    setEditingQuestionId(null);
+    setQuestionDraft("");
+  }
+
+  function handleOptionClick(key: string, snippet: string) {
+    appendToReply(snippet);
+    setRecentlyAddedOption(key);
+    window.setTimeout(() => {
+      setRecentlyAddedOption((current) => (current === key ? null : current));
+    }, 1400);
+  }
+
+  const allSelected =
+    sortedQuestions.length > 0 && selectedQuestionsCount === sortedQuestions.length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            Editable brief
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            Only Confirmed items appear as facts. Your edits stay tagged &ldquo;Edited by you&rdquo;
-            and never become Confirmed automatically.
+    <div className="split-grid">
+      {/* Left cobalt blue panel: primary Copy Brief + Reply Box */}
+      <section className="flex flex-col gap-6 bg-[#2b35e8] px-5 py-8 text-white sm:px-10 sm:py-12">
+        <div className="font-display text-[22px] font-extrabold">Your brief</div>
+
+        <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-extrabold leading-[1.05] tracking-[-0.02em]">
+          {confirmedCount} of {briefRows.length} areas confirmed.
+        </h1>
+
+        <div className="slip space-y-3">
+          <p className="text-base font-semibold text-[#12131a]">
+            Only Confirmed items appear as facts. Everything else reads &ldquo;To be confirmed&rdquo;.
           </p>
+          <p className="text-sm text-[#5b5e70]">
+            Edits stay tagged &ldquo;Edited by you&rdquo; and never become Confirmed by editing.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <CopyButton
+              text={briefCopyText}
+              label="Copy brief"
+              copiedLabel="Brief copied."
+              variant="primary"
+            />
+          </div>
         </div>
 
-        <CopyButton
-          text={briefCopyText}
-          label="Copy Brief"
-          copiedLabel="Brief copied"
-          variant="primary"
-          className="min-h-11 shrink-0"
-        />
-      </div>
+        {/* Client reply box */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="client-reply-input" className="font-semibold text-white">
+              Client reply box
+            </label>
+            <CopyButton
+              text={replyDraft}
+              label="Copy reply"
+              copiedLabel="Reply copied."
+              variant="on-blue"
+            />
+          </div>
+          <div className="chat-box space-y-2">
+            <textarea
+              id="client-reply-input"
+              value={replyDraft}
+              onChange={(event) => setReplyDraft(event.target.value)}
+              maxLength={MAX_REQUEST_CHARS}
+              rows={5}
+              placeholder="Paste the client's reply here, or click an answer option on the right to draft a message."
+              className="w-full resize-y border-0 bg-transparent p-0 text-base leading-relaxed text-white placeholder:text-white/60 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/30 pt-2 text-xs text-white/80">
+              <span>Reply re-analysis arrives in Stage 4.</span>
+              <span className="tabular-nums">
+                {replyDraft.length.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}
+              </span>
+            </div>
+          </div>
+        </div>
 
-      <SampleNotice meta={analysisMeta} />
+        <SampleNotice meta={analysisMeta} onBlue />
+      </section>
 
-      <div className="grid items-start gap-6 lg:grid-cols-12">
+      {/* Right paper panel: Editable brief rows + Deliverables Checklist + Open questions */}
+      <section className="space-y-10 bg-paper px-5 py-8 sm:px-10 sm:py-12">
         {/* Editable Brief */}
-        <section
-          aria-labelledby="brief-section-heading"
-          className="space-y-4 rounded-xl border border-border bg-surface p-5 sm:p-6 lg:col-span-7"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <h2 id="brief-section-heading" className="text-base font-semibold text-ink">
-              Project brief
-            </h2>
-            <span className="text-xs text-ink-muted">9 decision areas</span>
+        <div className="stagger-in">
+          <h2 className="font-display text-[30px] font-bold leading-tight text-ink">
+            Editable brief
+          </h2>
+
+          <div className="meter mt-3 mb-4" aria-hidden="true">
+            {briefRows.map((row) => (
+              <i
+                key={row.area}
+                style={{
+                  backgroundColor: row.label === "Confirmed" ? "var(--yes)" : undefined,
+                }}
+              />
+            ))}
           </div>
 
-          <div className="divide-y divide-border">
-            {briefRows.map((row) => {
+          <div>
+            {briefRows.map((row, index) => {
               const isEditing = editingArea === row.area;
               return (
-                <div key={row.area} className="py-4 first:pt-1 last:pb-1">
+                <div
+                  key={row.area}
+                  className="brut-row py-4"
+                  style={{ ["--i" as string]: index }}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-ink">{row.title}</h3>
+                      <h3 className="text-[18px] font-semibold text-ink">{row.title}</h3>
                       <StatusChip label={row.label} />
                       {row.editedByUser ? <EditedByYouChip /> : null}
                     </div>
@@ -183,7 +310,7 @@ export function BriefScreen() {
                           <button
                             type="button"
                             onClick={() => clearEdit(row.area)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-muted hover:bg-surface-subtle hover:text-ink"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-soft hover:text-ink"
                           >
                             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Reset</span>
@@ -192,7 +319,7 @@ export function BriefScreen() {
                         <button
                           type="button"
                           onClick={() => beginEdit(row.area, row.displayText)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                          className="brut-btn-plain px-2.5 py-1 text-xs"
                         >
                           <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Edit</span>
@@ -202,7 +329,7 @@ export function BriefScreen() {
                   </div>
 
                   {isEditing ? (
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-3 space-y-2.5">
                       <label htmlFor={`edit-${row.area}`} className="sr-only">
                         Edit {row.title}
                       </label>
@@ -212,20 +339,20 @@ export function BriefScreen() {
                         onChange={(event) => setDraftValue(event.target.value)}
                         rows={3}
                         placeholder="Add your working note (remains tagged Edited by you)"
-                        className="w-full rounded-lg border border-border bg-surface-subtle px-3 py-2 text-sm text-ink focus:border-[var(--focus-ring)] focus:bg-surface"
+                        className="w-full border-2 border-ink bg-paper p-3 text-base text-ink"
                       />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={() => handleSaveEdit(row.area)}
-                          className="inline-flex min-h-9 items-center rounded-md border border-border-strong bg-surface-subtle px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface"
+                          className="brut-btn px-4 py-1.5 text-sm"
                         >
                           Save note
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingArea(null)}
-                          className="inline-flex min-h-9 items-center rounded-md px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+                          className="brut-btn-plain px-4 py-1.5 text-sm"
                         >
                           Cancel
                         </button>
@@ -233,10 +360,8 @@ export function BriefScreen() {
                     </div>
                   ) : (
                     <p
-                      className={`mt-2 text-sm leading-relaxed ${
-                        row.displayText === "To be confirmed"
-                          ? "italic text-ink-muted"
-                          : "text-ink-secondary"
+                      className={`mt-1.5 text-base leading-relaxed ${
+                        row.displayText === "To be confirmed" ? "italic text-soft" : "text-ink"
                       }`}
                     >
                       {row.displayText}
@@ -246,168 +371,328 @@ export function BriefScreen() {
               );
             })}
           </div>
-        </section>
+        </div>
 
-        {/* Right rail: Checklist + Questions + Reply */}
-        <div className="space-y-6 lg:col-span-5">
-          {/* Checklist */}
-          <section
-            aria-labelledby="checklist-heading"
-            className="space-y-4 rounded-xl border border-border bg-surface p-5 sm:p-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <h2 id="checklist-heading" className="text-base font-semibold text-ink">
-                Checklist
+        {/* Deliverables Checklist (add, edit, tick, remove) */}
+        <div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-[26px] font-bold text-ink">
+                Deliverables checklist
               </h2>
-              <CopyButton text={checklistCopyText} label="Copy checklist" copiedLabel="Copied" />
+              <p className="text-sm text-soft">
+                Add, edit, tick, or remove items. User changes stay tagged &ldquo;Edited by you&rdquo;.
+              </p>
             </div>
+            <CopyButton
+              text={checklistCopyText}
+              label="Copy checklist"
+              copiedLabel="Checklist copied."
+            />
+          </div>
 
-            <ul className="space-y-2.5">
+          <form onSubmit={handleAddChecklist} className="mb-4 flex flex-col gap-2 sm:flex-row">
+            <label htmlFor="new-checklist-item" className="sr-only">
+              Add checklist item
+            </label>
+            <input
+              id="new-checklist-item"
+              type="text"
+              value={newChecklistText}
+              onChange={(event) => setNewChecklistText(event.target.value)}
+              placeholder="Add a deliverable or check item..."
+              className="flex-1 border-2 border-ink bg-paper px-3 py-2 text-base text-ink placeholder:text-soft"
+            />
+            <button
+              type="submit"
+              disabled={!newChecklistText.trim()}
+              className="brut-btn-plain shrink-0 px-4 py-2 text-sm"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add item</span>
+            </button>
+          </form>
+
+          {checklist.length === 0 ? (
+            <p className="border-t border-b border-line py-4 text-sm text-soft">
+              No checklist items yet. Add one above.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line border-t border-b border-line">
               {checklist.map((entry) => {
-                const checked = checkedIds.has(entry.id);
+                const isEditing = editingChecklistId === entry.id;
                 return (
-                  <li key={entry.id}>
-                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-transparent p-1.5 transition-colors hover:bg-surface-subtle">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleChecklistItem(entry.id)}
-                        className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--primary)]"
-                      />
-                      <span
-                        className={`text-sm leading-relaxed ${
-                          checked
-                            ? "line-through text-ink-muted"
-                            : entry.isConfirmed
-                              ? "text-ink"
-                              : "italic text-ink-muted"
-                        }`}
-                      >
-                        {entry.text}
-                      </span>
-                    </label>
+                  <li key={entry.id} className="py-3">
+                    {isEditing ? (
+                      <div className="space-y-2">
+                        <label htmlFor={`edit-check-${entry.id}`} className="sr-only">
+                          Edit checklist item
+                        </label>
+                        <input
+                          id={`edit-check-${entry.id}`}
+                          type="text"
+                          value={checklistDraft}
+                          onChange={(event) => setChecklistDraft(event.target.value)}
+                          className="w-full border-2 border-ink bg-paper px-3 py-2 text-base text-ink"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveChecklistEdit(entry.id)}
+                            className="brut-btn px-3 py-1 text-xs"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingChecklistId(null)}
+                            className="brut-btn-plain px-3 py-1 text-xs"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start justify-between gap-3">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={entry.checked}
+                            onChange={() => toggleChecklistEntry(entry.id)}
+                            className="mt-1 h-4 w-4 shrink-0 accent-[#2b35e8]"
+                          />
+                          <span className="min-w-0 space-y-1">
+                            <span
+                              className={`block text-base leading-relaxed ${
+                                entry.checked
+                                  ? "line-through text-soft"
+                                  : entry.isConfirmed
+                                    ? "text-ink"
+                                    : "italic text-soft"
+                              }`}
+                            >
+                              {entry.text}
+                            </span>
+                            {entry.editedByUser ? <EditedByYouChip /> : null}
+                          </span>
+                        </label>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => beginChecklistEdit(entry.id, entry.text)}
+                            aria-label={`Edit checklist item: ${entry.text}`}
+                            className="inline-flex h-8 w-8 items-center justify-center border border-transparent text-soft hover:border-line hover:text-ink"
+                          >
+                            <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeChecklistEntry(entry.id)}
+                            aria-label={`Remove checklist item: ${entry.text}`}
+                            className="inline-flex h-8 w-8 items-center justify-center border border-transparent text-soft hover:border-line hover:text-[#b91c1c]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ul>
-          </section>
-
-          {/* Open Questions */}
-          <section
-            aria-labelledby="questions-heading"
-            className="space-y-4 rounded-xl border border-border bg-surface p-5 sm:p-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div>
-                <h2 id="questions-heading" className="text-base font-semibold text-ink">
-                  Open questions
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Ordered by priority ({sortedQuestions.length} total)
-                </p>
-              </div>
-              <CopyButton text={questionsCopyText} label="Copy questions" copiedLabel="Copied" />
-            </div>
-
-            {sortedQuestions.length === 0 ? (
-              <p className="text-sm text-ink-secondary">
-                No open questions remain for this request.
-              </p>
-            ) : (
-              <>
-                <ol className="space-y-3">
-                  {displayedQuestions.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-lg border border-border bg-surface-subtle/60 p-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink">
-                          {AREA_META[item.area].title}
-                        </span>
-                        <StatusChip label={item.label} />
-                      </div>
-                      <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-                        {item.question}
-                      </p>
-                      {item.options.length > 0 ? (
-                        <div className="mt-2.5 flex flex-wrap gap-1.5">
-                          {item.options.map((option) => (
-                            <button
-                              key={option}
-                              type="button"
-                              onClick={() =>
-                                appendToReply(`${AREA_META[item.area].title}: ${option}`)
-                              }
-                              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
-                            >
-                              <MessageSquarePlus className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{option}</span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ol>
-
-                {extraQuestions.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllQuestions((prev) => !prev)}
-                    aria-expanded={showAllQuestions}
-                    className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
-                  >
-                    {showAllQuestions ? (
-                      <>
-                        <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                        <span>Show fewer</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                        <span>Show more ({extraQuestions.length})</span>
-                      </>
-                    )}
-                  </button>
-                ) : null}
-              </>
-            )}
-          </section>
-
-          {/* Reply box */}
-          <section
-            aria-labelledby="reply-heading"
-            className="space-y-3 rounded-xl border border-border bg-surface p-5 sm:p-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <h2 id="reply-heading" className="text-base font-semibold text-ink">
-                Client reply box
-              </h2>
-              <CopyButton text={replyDraft} label="Copy reply" copiedLabel="Copied" />
-            </div>
-
-            <label htmlFor="client-reply-input" className="sr-only">
-              Draft or paste client reply
-            </label>
-            <textarea
-              id="client-reply-input"
-              value={replyDraft}
-              onChange={(event) => setReplyDraft(event.target.value)}
-              maxLength={MAX_REQUEST_CHARS}
-              rows={5}
-              placeholder="Paste the client's reply here, or click an answer option above to draft a message."
-              className="w-full resize-y rounded-lg border border-border bg-surface-subtle px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-[var(--focus-ring)] focus:bg-surface"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-              <span>Re-analyzing replies arrives in a later stage.</span>
-              <span className="tabular-nums">
-                {replyDraft.length.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}
-              </span>
-            </div>
-          </section>
+          )}
         </div>
-      </div>
+
+        {/* Open Questions (numbered, priority-ordered, top 5 first, editable, selectable) */}
+        <div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-[26px] font-bold text-ink">Open questions</h2>
+              <p className="text-sm text-soft">
+                {selectedQuestionsCount} of {sortedQuestions.length} selected to copy · ordered by priority
+              </p>
+            </div>
+            <CopyButton
+              text={questionsCopyText || "No questions selected."}
+              label="Copy questions"
+              copiedLabel={
+                selectedQuestionsCount > 0 ? "Questions copied." : "Select a question first."
+              }
+            />
+          </div>
+
+          {sortedQuestions.length === 0 ? (
+            <p className="text-base text-soft">No open questions remain for this request.</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAllQuestionsSelected(
+                      allSelected ? [] : sortedQuestions.map((item) => item.id),
+                    )
+                  }
+                  className="text-ink underline underline-offset-4 hover:opacity-75"
+                >
+                  {allSelected ? "Deselect all" : "Select all"}
+                </button>
+              </div>
+
+              <ol className="divide-y divide-line border-t border-b border-line">
+                {displayedQuestions.map((item, idx) => {
+                  const isEditing = editingQuestionId === item.id;
+                  const isSelected = selectedQuestionIds.has(item.id);
+                  const editedText = questionEdits[item.id];
+                  const displayQuestion = editedText?.trim() ? editedText : item.question;
+
+                  return (
+                    <li key={item.id} className="py-4">
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          id={`q-select-${item.id}`}
+                          checked={isSelected}
+                          onChange={() => toggleQuestionSelected(item.id)}
+                          aria-label={`Include question ${idx + 1} when copying`}
+                          className="mt-1.5 h-4 w-4 shrink-0 accent-[#2b35e8]"
+                        />
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-ink">{idx + 1}.</span>
+                              <span className="text-sm font-semibold text-ink">
+                                {AREA_META[item.area].title} · Priority {AREA_META[item.area].priority}
+                              </span>
+                              <StatusChip label={item.label} />
+                              {editedText ? <EditedByYouChip /> : null}
+                            </div>
+
+                            {!isEditing ? (
+                              <div className="flex items-center gap-2">
+                                {editedText ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => clearQuestionEdit(item.id)}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-soft hover:text-ink"
+                                  >
+                                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                    <span>Reset</span>
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => beginQuestionEdit(item.id, displayQuestion)}
+                                  className="inline-flex items-center gap-1 border border-line px-2 py-0.5 text-xs font-semibold text-ink hover:border-ink"
+                                >
+                                  <PencilLine className="h-3 w-3" aria-hidden="true" />
+                                  <span>Edit</span>
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          {isEditing ? (
+                            <div className="mt-2.5 space-y-2">
+                              <label htmlFor={`edit-q-${item.id}`} className="sr-only">
+                                Edit question {idx + 1}
+                              </label>
+                              <textarea
+                                id={`edit-q-${item.id}`}
+                                value={questionDraft}
+                                onChange={(event) => setQuestionDraft(event.target.value)}
+                                rows={2}
+                                className="w-full border-2 border-ink bg-paper p-2.5 text-base text-ink"
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveQuestionEdit(item.id)}
+                                  className="brut-btn px-3 py-1 text-xs"
+                                >
+                                  Save question
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingQuestionId(null)}
+                                  className="brut-btn-plain px-3 py-1 text-xs"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <p
+                                className={`mt-1.5 text-base ${isSelected ? "text-ink" : "text-soft"}`}
+                              >
+                                {displayQuestion}
+                              </p>
+                              {item.options.length > 0 ? (
+                                <div className="mt-2.5 flex flex-wrap gap-2">
+                                  {item.options.map((option) => {
+                                    const optKey = `${item.id}:${option}`;
+                                    const justAdded = recentlyAddedOption === optKey;
+                                    return (
+                                      <button
+                                        key={option}
+                                        type="button"
+                                        onClick={() =>
+                                          handleOptionClick(
+                                            optKey,
+                                            `${AREA_META[item.area].title}: ${option}`,
+                                          )
+                                        }
+                                        className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                          justAdded
+                                            ? "border-[#12131a] bg-[#d8ff4a] text-[#12131a]"
+                                            : "border-line text-ink hover:border-ink"
+                                        }`}
+                                      >
+                                        {justAdded ? (
+                                          <Check className="h-3 w-3" aria-hidden="true" />
+                                        ) : null}
+                                        <span>{justAdded ? "Added" : option}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {extraQuestions.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllQuestions((prev) => !prev)}
+                  aria-expanded={showAllQuestions}
+                  className="brut-btn-plain w-full"
+                >
+                  {showAllQuestions ? (
+                    <>
+                      <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                      <span>Show fewer</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                      <span>Show more ({extraQuestions.length})</span>
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

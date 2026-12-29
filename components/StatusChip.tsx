@@ -11,7 +11,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
   if (label === "Confirmed") {
     return (
       <span
-        className={`status-confirmed inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${className}`}
+        className={`brut-tag ${className}`}
+        style={{ ["--c" as string]: "var(--yes)" }}
       >
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>Confirmed</span>
@@ -22,7 +23,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
   if (label === "Unclear") {
     return (
       <span
-        className={`status-unclear inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${className}`}
+        className={`brut-tag ${className}`}
+        style={{ ["--c" as string]: "var(--hm)" }}
       >
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>Unclear</span>
@@ -32,7 +34,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
 
   return (
     <span
-      className={`status-missing inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${className}`}
+      className={`brut-tag ${className}`}
+      style={{ ["--c" as string]: "var(--no)" }}
     >
       <CircleSlash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>Missing</span>
@@ -42,8 +45,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
 
 export function EditedByYouChip() {
   return (
-    <span className="status-edited inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
-      <PencilLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <span className="brut-tag-edited">
+      <PencilLine className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{EDITED_BY_YOU_LABEL}</span>
     </span>
   );
