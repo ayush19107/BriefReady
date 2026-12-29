@@ -2,12 +2,42 @@ import { NextResponse } from "next/server";
 import { verifyAnalysis } from "@/lib/analyzer";
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from "@/lib/constants";
 import { analyzeWithGemini } from "@/lib/gemini";
+import { apiRateLimiter, getClientIp } from "@/lib/rate-limit";
 import { AnalyzeRequestSchema, type AnalyzeApiResponse } from "@/lib/schemas";
 
+const MAX_BODY_BYTES = 32 * 1024;
+
 export async function POST(request: Request): Promise<NextResponse<AnalyzeApiResponse>> {
+  const limit = apiRateLimiter.check(getClientIp(request));
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        status: "error",
+        code: "RATE_LIMIT",
+        message: "Too many requests from this network. Please wait a moment and retry.",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+    return NextResponse.json(
+      {
+        status: "error",
+        code: "TOO_LONG",
+        message: `Please shorten the request to ${MAX_REQUEST_CHARS.toLocaleString()} characters or fewer.`,
+      },
+      { status: 413 },
+    );
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return NextResponse.json(
       {

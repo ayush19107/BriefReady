@@ -164,8 +164,12 @@ export function PasteScreen() {
           <p id="privacy-note" className="chat-box flex items-start gap-2.5 text-sm leading-relaxed">
             <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              Privacy note: no accounts, no database, and no server storage. Requests are sent only
-              for quote-verified analysis and saved in this browser only.
+              <strong>Privacy note:</strong> text you analyze is sent to Google&rsquo;s Gemini API.
+              Under Google&rsquo;s current terms, free-tier (unpaid) API inputs may be used to
+              improve Google products and machine learning technologies and may be read by human
+              reviewers (EEA, Switzerland, and UK receive paid-tier terms). Remove names, passwords,
+              emails, and private data before pasting. BriefReady itself has no accounts, no
+              database, and stores work only in this browser.
             </span>
           </p>
         </section>
