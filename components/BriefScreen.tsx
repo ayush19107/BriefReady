@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Download,
   Loader2,
   MessageSquareOff,
   PencilLine,
@@ -18,13 +19,18 @@ import {
 import { useBrief } from "@/components/BriefProvider";
 import { CopyButton } from "@/components/CopyButton";
 import { EmptyState } from "@/components/EmptyState";
+import { ProgressMeter } from "@/components/ProgressMeter";
 import { ReplyReviewPanels } from "@/components/ReplyReviewPanels";
 import { SampleNotice } from "@/components/SampleNotice";
+import { SplitSkeleton } from "@/components/Skeleton";
 import { EditedByYouChip, StatusChip } from "@/components/StatusChip";
+import { useToast } from "@/components/ToastProvider";
 import { AREA_META, getSortedQuestions, splitQuestions } from "@/lib/areas";
 import {
   buildBriefRows,
+  buildSafeFilename,
   CHOICE_LETTERS,
+  formatBriefMarkdown,
   formatBriefText,
   formatQuestionsText,
 } from "@/lib/brief";
@@ -33,6 +39,7 @@ import { MAX_REQUEST_CHARS } from "@/lib/constants";
 import type { DecisionArea } from "@/lib/types";
 
 export function BriefScreen() {
+  const { showToast } = useToast();
   const {
     hydrated,
     items,
@@ -121,11 +128,7 @@ export function BriefScreen() {
   );
 
   if (!hydrated) {
-    return (
-      <div className="mx-auto max-w-4xl p-8 text-base text-soft">
-        Loading brief...
-      </div>
-    );
+    return <SplitSkeleton label="Loading brief..." />;
   }
 
   if (analysisMeta.status === "not_project_request") {
@@ -210,9 +213,29 @@ export function BriefScreen() {
     setQuestionDraft("");
   }
 
+  function handleDownloadMarkdown() {
+    const markdown = formatBriefMarkdown(briefRows, briefTitle, {
+      isSample,
+      checklist,
+      questionsText: questionsCopyText,
+    });
+    const filename = buildSafeFilename(briefTitle);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${filename}`, "success");
+  }
+
   function handleOptionClick(key: string, snippet: string) {
     appendToReply(snippet);
     setRecentlyAddedOption(key);
+    showToast(`Added ${snippet} to reply box`, "info");
     window.setTimeout(() => {
       setRecentlyAddedOption((current) => (current === key ? null : current));
     }, 1400);
@@ -245,6 +268,14 @@ export function BriefScreen() {
               copiedLabel="Brief copied."
               variant="primary"
             />
+            <button
+              type="button"
+              onClick={handleDownloadMarkdown}
+              className="inline-flex items-center justify-center gap-2 border-2 border-[#12131a] bg-white px-4 py-2.5 text-sm font-semibold text-[#12131a] transition-colors hover:bg-[#f4f4fa]"
+            >
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Download .md</span>
+            </button>
           </div>
         </div>
 
@@ -324,27 +355,26 @@ export function BriefScreen() {
           conflicts={pendingConflicts}
           additions={pendingAdditions}
           history={changeHistory}
-          onResolveConflict={resolveConflict}
-          onResolveAddition={resolveAddition}
-          onUndo={undoChange}
+          onResolveConflict={(id, decision) => {
+            resolveConflict(id, decision);
+            showToast(decision === "use_new" ? "Updated with new reply quote." : "Kept original confirmed quote.", "info");
+          }}
+          onResolveAddition={(id, decision) => {
+            resolveAddition(id, decision);
+            showToast(decision === "approve" ? "New addition approved into brief." : "New addition left out.", decision === "approve" ? "success" : "info");
+          }}
+          onUndo={(id) => {
+            undoChange(id);
+            showToast("Previous state restored.", "info");
+          }}
         />
 
         {/* Editable Brief */}
         <div className="stagger-in">
-          <h2 className="font-display text-[30px] font-bold leading-tight text-ink">
+          <ProgressMeter items={items} />
+          <h2 className="font-display mt-6 text-[26px] font-bold leading-tight text-ink">
             Editable brief
           </h2>
-
-          <div className="meter mt-3 mb-4" aria-hidden="true">
-            {briefRows.map((row) => (
-              <i
-                key={row.area}
-                style={{
-                  backgroundColor: row.label === "Confirmed" ? "var(--yes)" : undefined,
-                }}
-              />
-            ))}
-          </div>
 
           <div>
             {briefRows.map((row, index) => {
@@ -584,6 +614,22 @@ export function BriefScreen() {
             <p className="text-base text-soft">No open questions remain for this request.</p>
           ) : (
             <div className="space-y-4">
+              {/* Live chat bubble preview before copying */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-soft">
+                  Client message preview (before copying)
+                </p>
+                {questionsCopyText ? (
+                  <div className="chat-bubble" aria-live="polite">
+                    {questionsCopyText}
+                  </div>
+                ) : (
+                  <div className="border-2 border-dashed border-line px-4 py-3 text-sm text-soft">
+                    Tick at least one question below to preview the message.
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
                 <button
                   type="button"

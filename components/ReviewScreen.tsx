@@ -5,7 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleSlash2, MessageSquareOff } from "lucide-react";
 import { useBrief } from "@/components/BriefProvider";
 import { EmptyState } from "@/components/EmptyState";
+import { ProgressMeter } from "@/components/ProgressMeter";
 import { SampleNotice } from "@/components/SampleNotice";
+import { SplitSkeleton } from "@/components/Skeleton";
 import { StatusChip } from "@/components/StatusChip";
 import { countByLabel, groupItemsByArea } from "@/lib/areas";
 import { buildTextSegments } from "@/lib/segments";
@@ -38,12 +40,8 @@ export function ReviewScreen() {
   const counts = useMemo(() => countByLabel(items), [items]);
   const segments = useMemo(() => buildTextSegments(requestText, items), [requestText, items]);
 
-  if (!hydrated) {
-    return (
-      <div className="mx-auto max-w-4xl p-8 text-base text-soft">
-        Loading review...
-      </div>
-    );
+  if (!hydrated || isAnalyzing) {
+    return <SplitSkeleton label="Loading review..." />;
   }
 
   if (analysisMeta.status === "not_project_request") {
@@ -216,20 +214,7 @@ export function ReviewScreen() {
       {/* Right paper panel: decision area rows */}
       <section className="bg-paper px-5 py-8 sm:px-10 sm:py-12">
         <div className="stagger-in">
-          <h2 className="font-display text-[30px] font-bold leading-tight text-ink">
-            {counts.Confirmed} of {items.length} points confirmed
-          </h2>
-
-          <div className="meter mt-3 mb-2" aria-hidden="true">
-            {items.map((item) => (
-              <i
-                key={item.id}
-                style={{
-                  backgroundColor: item.label === "Confirmed" ? "var(--yes)" : undefined,
-                }}
-              />
-            ))}
-          </div>
+          <ProgressMeter items={items} />
 
           <div role="group" aria-label="Filter items by status" className="mt-4 mb-5 flex flex-wrap gap-2">
             <button
@@ -286,6 +271,18 @@ export function ReviewScreen() {
           </div>
 
           <div>
+            {visibleGroups.length === 0 ? (
+              <div className="border-2 border-dashed border-line p-5 text-sm text-soft">
+                <p>No {filter} items in this request.</p>
+                <button
+                  type="button"
+                  onClick={() => setFilter("All")}
+                  className="mt-2 font-semibold text-ink underline underline-offset-4"
+                >
+                  Show all items
+                </button>
+              </div>
+            ) : null}
             {visibleGroups.flatMap((group) =>
               group.items.map((item, idx) => {
                 const isOpen = openItemId === item.id;

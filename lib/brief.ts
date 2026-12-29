@@ -148,3 +148,57 @@ export function formatQuestionsText(
   });
   return lines.join("\n");
 }
+
+export function buildSafeFilename(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `briefready-${slug || "project-brief"}.md`;
+}
+
+export function formatBriefMarkdown(
+  rows: BriefRow[],
+  title: string,
+  options?: {
+    isSample?: boolean;
+    checklist?: Array<{ text: string; checked: boolean; editedByUser: boolean }>;
+    questionsText?: string;
+  },
+): string {
+  const suffix = options?.isSample ? " (Sample data)" : "";
+  const lines: string[] = [
+    `# Project Brief — ${title}${suffix}`,
+    "",
+    "> Only Confirmed items appear as facts. Open fields read \"To be confirmed\". User edits remain tagged \"Edited by you\".",
+    "",
+    "## Brief",
+    "",
+  ];
+
+  for (const row of rows) {
+    const tags: string[] = [row.label];
+    if (row.editedByUser) tags.push(EDITED_BY_YOU_LABEL);
+    lines.push(`### ${row.title} \`${tags.join(" · ")}\``);
+    lines.push("");
+    lines.push(row.displayText);
+    lines.push("");
+  }
+
+  if (options?.checklist && options.checklist.length > 0) {
+    lines.push("## Deliverables checklist", "");
+    for (const item of options.checklist) {
+      const mark = item.checked ? "x" : " ";
+      const edited = item.editedByUser ? ` [${EDITED_BY_YOU_LABEL}]` : "";
+      lines.push(`- [${mark}] ${item.text}${edited}`);
+    }
+    lines.push("");
+  }
+
+  if (options?.questionsText && options.questionsText.trim().length > 0) {
+    lines.push("## Questions to confirm", "", options.questionsText.trim(), "");
+  }
+
+  return lines.join("\n").trim() + "\n";
+}

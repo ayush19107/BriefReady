@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { useToast } from "./ToastProvider";
 
 interface CopyButtonProps {
   text: string;
@@ -18,6 +19,7 @@ export function CopyButton({
   variant = "secondary",
   className = "",
 }: CopyButtonProps) {
+  const { showToast } = useToast();
   const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
 
   async function handleCopy() {
@@ -36,9 +38,11 @@ export function CopyButton({
         document.body.removeChild(helper);
       }
       setStatus("copied");
+      showToast(copiedLabel, "success");
       window.setTimeout(() => setStatus("idle"), 2000);
     } catch {
       setStatus("error");
+      showToast("Copy blocked. Select the text manually.", "error");
       window.setTimeout(() => setStatus("idle"), 2500);
     }
   }

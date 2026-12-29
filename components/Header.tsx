@@ -79,7 +79,7 @@ export function Header() {
                     <Link
                       href={step.href}
                       aria-current={isCurrent ? "step" : undefined}
-                      className={`flex min-h-9 items-center justify-center gap-1.5 border-2 px-3 py-1 text-sm font-semibold transition-colors ${
+                      className={`flex min-h-9 items-center justify-center gap-1 border-2 px-2 py-1 text-xs font-semibold transition-colors sm:gap-1.5 sm:px-3 sm:text-sm ${
                         isCurrent
                           ? "border-[#12131a] bg-[#d8ff4a] text-[#12131a]"
                           : isDone

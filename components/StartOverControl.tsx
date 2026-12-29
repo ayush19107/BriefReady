@@ -23,6 +23,7 @@ export function StartOverControl() {
       <button
         type="button"
         onClick={() => setConfirming(true)}
+        aria-label="Start over"
         className="brut-btn-plain min-h-9 px-3 py-1.5 text-sm"
       >
         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />

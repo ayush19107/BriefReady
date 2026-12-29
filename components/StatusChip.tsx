@@ -11,7 +11,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
   if (label === "Confirmed") {
     return (
       <span
-        className={`brut-tag ${className}`}
+        key={label}
+        className={`brut-tag brut-tag-pop ${className}`}
         style={{ ["--c" as string]: "var(--yes)" }}
       >
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -23,7 +24,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
   if (label === "Unclear") {
     return (
       <span
-        className={`brut-tag ${className}`}
+        key={label}
+        className={`brut-tag brut-tag-pop ${className}`}
         style={{ ["--c" as string]: "var(--hm)" }}
       >
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -34,7 +36,8 @@ export function StatusChip({ label, className = "" }: StatusChipProps) {
 
   return (
     <span
-      className={`brut-tag ${className}`}
+      key={label}
+      className={`brut-tag brut-tag-pop ${className}`}
       style={{ ["--c" as string]: "var(--no)" }}
     >
       <CircleSlash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

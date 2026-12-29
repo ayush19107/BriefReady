@@ -17,10 +17,13 @@ export function EmptyState({ title, description, onSelectSample }: EmptyStatePro
           {title}
         </h1>
         <p className="max-w-md text-lg text-white/90">{description}</p>
-        <div>
+        <div className="flex flex-wrap gap-3">
           <Link href="/" className="brut-btn">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back to Paste</span>
+          </Link>
+          <Link href="/demo" className="brut-btn-on-blue">
+            <span>Try the demo</span>
           </Link>
         </div>
       </section>

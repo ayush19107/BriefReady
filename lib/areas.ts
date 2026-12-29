@@ -144,3 +144,45 @@ export function splitQuestions(
     rest: questions.slice(limit),
   };
 }
+
+export interface SettledAreasProgress {
+  settled: number;
+  total: number;
+  areaStatuses: Array<{
+    area: DecisionArea;
+    title: string;
+    status: ItemLabel;
+    isSettled: boolean;
+  }>;
+}
+
+/**
+ * Counts how many of the 9 canonical decision areas are strictly settled.
+ * An area is settled only when it has at least one Confirmed item and NO Unclear items.
+ */
+export function getSettledAreasProgress(items: BriefItem[]): SettledAreasProgress {
+  const areaStatuses = DECISION_AREAS.map((area) => {
+    const areaItems = items.filter((item) => item.area === area);
+    const hasConfirmed = areaItems.some((item) => item.label === "Confirmed");
+    const hasUnclear = areaItems.some((item) => item.label === "Unclear");
+
+    const status: ItemLabel = hasUnclear
+      ? "Unclear"
+      : hasConfirmed
+        ? "Confirmed"
+        : "Missing";
+
+    return {
+      area,
+      title: AREA_META[area].title,
+      status,
+      isSettled: hasConfirmed && !hasUnclear,
+    };
+  });
+
+  return {
+    settled: areaStatuses.filter((entry) => entry.isSettled).length,
+    total: DECISION_AREAS.length,
+    areaStatuses,
+  };
+}

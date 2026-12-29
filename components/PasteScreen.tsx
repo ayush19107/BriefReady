@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, Lock, RotateCcw } from "lucide-react";
+import { AlertCircle, Loader2, Lock, Play, RotateCcw } from "lucide-react";
 import { useBrief } from "@/components/BriefProvider";
 import { ScrollShowcase } from "@/components/ScrollShowcase";
 import { StatusChip } from "@/components/StatusChip";
@@ -140,6 +141,11 @@ export function PasteScreen() {
                   <span>Find the gaps</span>
                 )}
               </button>
+
+              <Link href="/demo" className="brut-btn-on-blue">
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Try the demo</span>
+              </Link>
 
               {hasAnyText ? (
                 <button

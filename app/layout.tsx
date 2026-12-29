@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BriefProvider } from "@/components/BriefProvider";
 import { Header } from "@/components/Header";
 import { LaunchIntro } from "@/components/LaunchIntro";
+import { ToastProvider } from "@/components/ToastProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -49,20 +50,22 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to main content
         </a>
         <LaunchIntro />
-        <BriefProvider>
-          <div className="flex min-h-screen flex-col">
-            <Header />
-            <main id="main-content" className="w-full flex-1">
-              {children}
-            </main>
-            <footer className="border-t border-line bg-paper px-6 py-5">
-              <div className="mx-auto flex max-w-6xl flex-col gap-1 text-sm text-soft sm:flex-row sm:items-center sm:justify-between">
-                <p>BriefReady — Quote-verified briefs where code checks every AI claim.</p>
-                <p>Local browser storage only. No accounts, no database.</p>
-              </div>
-            </footer>
-          </div>
-        </BriefProvider>
+        <ToastProvider>
+          <BriefProvider>
+            <div className="flex min-h-screen flex-col">
+              <Header />
+              <main id="main-content" className="w-full flex-1">
+                {children}
+              </main>
+              <footer className="border-t border-line bg-paper px-6 py-5">
+                <div className="mx-auto flex max-w-6xl flex-col gap-1 text-sm text-soft sm:flex-row sm:items-center sm:justify-between">
+                  <p>BriefReady — Quote-verified briefs where code checks every AI claim.</p>
+                  <p>Local browser storage only. No accounts, no database.</p>
+                </div>
+              </footer>
+            </div>
+          </BriefProvider>
+        </ToastProvider>
       </body>
     </html>
   );
