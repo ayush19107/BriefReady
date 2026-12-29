@@ -78,8 +78,13 @@ export function buildChecklist(items: BriefItem[]): ChecklistEntry[] {
   return entries;
 }
 
-export function formatBriefText(rows: BriefRow[], title: string): string {
-  const lines = [`Project Brief — ${title} (Sample data)`, ""];
+export function formatBriefText(
+  rows: BriefRow[],
+  title: string,
+  options?: { isSample?: boolean },
+): string {
+  const suffix = options?.isSample ? " (Sample)" : "";
+  const lines = [`Project Brief — ${title}${suffix}`, ""];
   for (const row of rows) {
     const tags: string[] = [row.label];
     if (row.editedByUser) tags.push(EDITED_BY_YOU_LABEL);
@@ -90,8 +95,13 @@ export function formatBriefText(rows: BriefRow[], title: string): string {
   return lines.join("\n").trim();
 }
 
-export function formatChecklistText(entries: ChecklistEntry[], checkedIds: Set<string>): string {
-  const lines = ["Project Checklist (Sample data)", ""];
+export function formatChecklistText(
+  entries: ChecklistEntry[],
+  checkedIds: Set<string>,
+  options?: { isSample?: boolean },
+): string {
+  const suffix = options?.isSample ? " (Sample)" : "";
+  const lines = [`Project Checklist${suffix}`, ""];
   for (const entry of entries) {
     const mark = checkedIds.has(entry.id) ? "x" : " ";
     lines.push(`- [${mark}] ${entry.text}`);
@@ -99,10 +109,14 @@ export function formatChecklistText(entries: ChecklistEntry[], checkedIds: Set<s
   return lines.join("\n");
 }
 
-export function formatQuestionsText(items: BriefItem[]): string {
+export function formatQuestionsText(
+  items: BriefItem[],
+  options?: { isSample?: boolean },
+): string {
   const sorted = getSortedQuestions(items);
   if (sorted.length === 0) return "No open questions.";
-  const lines = ["Questions to confirm (Sample data)", ""];
+  const suffix = options?.isSample ? " (Sample)" : "";
+  const lines = [`Questions to confirm${suffix}`, ""];
   sorted.forEach((item, index) => {
     lines.push(`${index + 1}. [${AREA_META[item.area].title} — ${item.label}] ${item.question}`);
   });

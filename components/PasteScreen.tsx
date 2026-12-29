@@ -1,32 +1,53 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, Lock, RotateCcw, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Loader2, Lock, RotateCcw, ShieldCheck } from "lucide-react";
 import { useBrief } from "@/components/BriefProvider";
 import { MAX_REQUEST_CHARS } from "@/lib/constants";
 import { SAMPLE_REQUESTS } from "@/lib/samples";
 
 export function PasteScreen() {
   const router = useRouter();
-  const { requestText, setRequestText, activeSampleId, selectSample, clearWorkspace } = useBrief();
+  const {
+    requestText,
+    setRequestText,
+    activeSampleId,
+    selectSample,
+    analyzeRequest,
+    isAnalyzing,
+    analysisMeta,
+    clearWorkspace,
+  } = useBrief();
 
   const charCount = requestText.length;
   const remaining = MAX_REQUEST_CHARS - charCount;
-  const canContinue = requestText.trim().length > 0;
+  const hasAnyText = requestText.trim().length > 0;
   const isNearLimit = remaining <= 250;
+  const errorMessage = analysisMeta.status === "error" ? analysisMeta.errorMessage : "";
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canContinue) return;
-    router.push("/review");
+    if (isAnalyzing) return;
+    const outcome = await analyzeRequest();
+    if (outcome === "ok" || outcome === "not_project_request" || outcome === "sample_fallback") {
+      router.push("/review");
+    }
+  }
+
+  async function handleRetry() {
+    if (isAnalyzing) return;
+    const outcome = await analyzeRequest();
+    if (outcome === "ok" || outcome === "not_project_request" || outcome === "sample_fallback") {
+      router.push("/review");
+    }
   }
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <section className="space-y-3 pt-2 sm:pt-4">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-ink-secondary">
-          <Sparkles className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-          <span>Stage 1 preview — runs on sample data</span>
+          <ShieldCheck className="h-3.5 w-3.5 text-[var(--confirmed-text)]" aria-hidden="true" />
+          <span>Quotes verified in code — labels never guessed by AI</span>
         </p>
         <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl lg:text-5xl">
           A brief that never guesses silently
@@ -64,27 +85,51 @@ export function PasteScreen() {
             onChange={(event) => setRequestText(event.target.value)}
             maxLength={MAX_REQUEST_CHARS}
             rows={7}
+            disabled={isAnalyzing}
             aria-describedby="char-counter privacy-note"
             placeholder="Paste a client email, message, or brief here — or choose one of the three sample requests below."
-            className="w-full resize-y rounded-lg border border-border bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-[var(--focus-ring)] focus:bg-surface sm:text-base"
+            className="w-full resize-y rounded-lg border border-border bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-[var(--focus-ring)] focus:bg-surface disabled:opacity-60 sm:text-base"
           />
         </div>
+
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="status-missing flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>{errorMessage}</p>
+            </div>
+            {analysisMeta.errorCode === "RATE_LIMIT" || analysisMeta.errorCode === "AI_FAILURE" ? (
+              <button
+                type="button"
+                onClick={handleRetry}
+                disabled={isAnalyzing}
+                className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-md border border-current px-3 py-1.5 text-xs font-semibold hover:bg-surface/40"
+              >
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p id="privacy-note" className="flex items-start gap-2 text-xs leading-relaxed text-ink-muted">
             <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              Privacy note: no accounts, no database, and no server storage. In Stage 1, no AI calls
-              are made; pasted text stays in this browser only.
+              Privacy note: no accounts, no database, and no server storage. Requests are sent only
+              for analysis and kept in this browser only.
             </span>
           </p>
 
           <div className="flex shrink-0 items-center gap-2">
-            {canContinue ? (
+            {hasAnyText ? (
               <button
                 type="button"
                 onClick={clearWorkspace}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink"
+                disabled={isAnalyzing}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink disabled:opacity-50"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>Clear</span>
@@ -93,11 +138,20 @@ export function PasteScreen() {
 
             <button
               type="submit"
-              disabled={!canContinue}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-primary-ink transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={isAnalyzing}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-primary-ink transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <span>Review request</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              {isAnalyzing ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Analyzing...</span>
+                </>
+              ) : (
+                <>
+                  <span>Analyze request</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -109,7 +163,7 @@ export function PasteScreen() {
             Try a sample request
           </h2>
           <span className="text-xs text-ink-muted">
-            Clearly labeled mock examples covering all 9 decision areas
+            If no API key is configured, matching samples fall back to a saved result labeled Sample
           </span>
         </div>
 
@@ -121,6 +175,7 @@ export function PasteScreen() {
                 key={sample.id}
                 type="button"
                 onClick={() => selectSample(sample.id)}
+                disabled={isAnalyzing}
                 aria-pressed={selected}
                 className={`group flex h-full flex-col rounded-xl border p-4 text-left transition-colors ${
                   selected

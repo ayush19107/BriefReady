@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, PencilLine, RotateCcw, MessageSquarePlus } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, MessageSquareOff, MessageSquarePlus, PencilLine, RotateCcw } from "lucide-react";
 import { useBrief } from "@/components/BriefProvider";
 import { CopyButton } from "@/components/CopyButton";
 import { EmptyState } from "@/components/EmptyState";
@@ -21,8 +22,9 @@ import type { DecisionArea } from "@/lib/types";
 export function BriefScreen() {
   const {
     hydrated,
-    activeSample,
-    selectSample,
+    items,
+    analysisMeta,
+    loadSavedSampleResult,
     edits,
     saveEdit,
     clearEdit,
@@ -37,34 +39,31 @@ export function BriefScreen() {
   const [draftValue, setDraftValue] = useState("");
   const [showAllQuestions, setShowAllQuestions] = useState(false);
 
-  const briefRows = useMemo(
-    () => (activeSample ? buildBriefRows(activeSample.items, edits) : []),
-    [activeSample, edits],
-  );
-  const checklist = useMemo(
-    () => (activeSample ? buildChecklist(activeSample.items) : []),
-    [activeSample],
-  );
-  const sortedQuestions = useMemo(
-    () => (activeSample ? getSortedQuestions(activeSample.items) : []),
-    [activeSample],
-  );
+  const briefTitle =
+    analysisMeta.source === "sample" && analysisMeta.sampleTitle
+      ? analysisMeta.sampleTitle
+      : "Client Request";
+
+  const briefRows = useMemo(() => buildBriefRows(items, edits), [items, edits]);
+  const checklist = useMemo(() => buildChecklist(items), [items]);
+  const sortedQuestions = useMemo(() => getSortedQuestions(items), [items]);
   const { top: topQuestions, rest: extraQuestions } = useMemo(
     () => splitQuestions(sortedQuestions),
     [sortedQuestions],
   );
 
+  const isSample = analysisMeta.source === "sample";
   const briefCopyText = useMemo(
-    () => (activeSample ? formatBriefText(briefRows, activeSample.title) : ""),
-    [activeSample, briefRows],
+    () => formatBriefText(briefRows, briefTitle, { isSample }),
+    [briefRows, briefTitle, isSample],
   );
   const checklistCopyText = useMemo(
-    () => formatChecklistText(checklist, checkedIds),
-    [checklist, checkedIds],
+    () => formatChecklistText(checklist, checkedIds, { isSample }),
+    [checklist, checkedIds, isSample],
   );
   const questionsCopyText = useMemo(
-    () => (activeSample ? formatQuestionsText(activeSample.items) : ""),
-    [activeSample],
+    () => formatQuestionsText(items, { isSample }),
+    [items, isSample],
   );
 
   if (!hydrated) {
@@ -75,12 +74,41 @@ export function BriefScreen() {
     );
   }
 
-  if (!activeSample) {
+  if (analysisMeta.status === "not_project_request") {
+    return (
+      <section
+        aria-labelledby="brief-non-project-heading"
+        className="mx-auto max-w-2xl rounded-xl border border-border bg-surface p-6 sm:p-10"
+      >
+        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-surface-subtle text-ink-secondary">
+          <MessageSquareOff className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <h1 id="brief-non-project-heading" className="mt-4 text-2xl font-semibold tracking-tight text-ink">
+          No brief generated
+        </h1>
+        <p className="mt-2 text-base leading-relaxed text-ink-secondary">
+          {analysisMeta.nonProjectReason ||
+            "This message did not look like a project request, so BriefReady did not generate a brief."}
+        </p>
+        <div className="mt-6">
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-ink transition-colors hover:bg-primary-hover"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to Paste</span>
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (analysisMeta.status !== "ready" || items.length === 0) {
     return (
       <EmptyState
         title="No brief ready yet"
-        description="Load a sample request on the Paste screen to preview an editable brief, checklist, prioritized questions, and reply box."
-        onSelectSample={selectSample}
+        description="Analyze a client request on the Paste screen — or load a saved sample — to inspect the editable brief, checklist, prioritized questions, and reply box."
+        onSelectSample={loadSavedSampleResult}
       />
     );
   }
@@ -122,7 +150,7 @@ export function BriefScreen() {
         />
       </div>
 
-      <SampleNotice sampleTitle={activeSample.title} />
+      <SampleNotice meta={analysisMeta} />
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
         {/* Editable Brief */}
@@ -283,7 +311,7 @@ export function BriefScreen() {
 
             {sortedQuestions.length === 0 ? (
               <p className="text-sm text-ink-secondary">
-                No open questions remain for this sample request.
+                No open questions remain for this request.
               </p>
             ) : (
               <>

@@ -13,10 +13,17 @@ const STEPS = [
 
 export function Header() {
   const pathname = usePathname();
-  const { theme, toggleTheme, activeSample } = useBrief();
+  const { theme, toggleTheme, analysisMeta } = useBrief();
 
   const currentStepIndex =
     STEPS.find((step) => step.href === pathname)?.index ?? 1;
+
+  const badgeText =
+    analysisMeta.status === "ready"
+      ? analysisMeta.source === "sample"
+        ? "Sample"
+        : "Verified"
+      : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-sm">
@@ -31,9 +38,9 @@ export function Header() {
             </span>
             <span>BriefReady</span>
           </Link>
-          {activeSample ? (
+          {badgeText ? (
             <span className="hidden rounded-full border border-border bg-surface-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary sm:inline-flex">
-              Sample data
+              {badgeText}
             </span>
           ) : null}
         </div>

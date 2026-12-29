@@ -55,7 +55,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </main>
             <footer className="border-t border-border bg-surface-subtle/60">
               <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 py-5 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-                <p>BriefReady — Stage 1 interface preview using sample data. No AI calls are made yet.</p>
+                <p>BriefReady — Quote-verified briefs where code checks every AI claim.</p>
                 <p>Local browser storage only. No accounts, no database.</p>
               </div>
             </footer>

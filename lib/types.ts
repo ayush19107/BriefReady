@@ -16,6 +16,15 @@ export type ItemLabel = "Confirmed" | "Unclear" | "Missing";
 
 export type ItemSource = "request" | "reply" | "user";
 
+export type AnalysisSource = "ai" | "sample";
+
+export type AnalysisErrorCode =
+  | "EMPTY_OR_SHORT"
+  | "TOO_LONG"
+  | "NO_API_KEY"
+  | "RATE_LIMIT"
+  | "AI_FAILURE";
+
 export interface BriefItem {
   id: string;
   area: DecisionArea;
@@ -48,9 +57,21 @@ export type BriefEditsMap = Partial<Record<DecisionArea, BriefEdit>>;
 
 export type ThemeMode = "light" | "dark";
 
+export interface AnalysisMeta {
+  status: "idle" | "ready" | "not_project_request" | "error";
+  source: AnalysisSource | null;
+  discardedCount: number;
+  nonProjectReason: string;
+  errorCode: AnalysisErrorCode | null;
+  errorMessage: string;
+  sampleTitle: string | null;
+}
+
 export interface PersistedBriefState {
   activeSampleId: string | null;
   requestText: string;
+  items: BriefItem[];
+  analysisMeta: AnalysisMeta;
   edits: BriefEditsMap;
   checkedIds: string[];
   replyDraft: string;

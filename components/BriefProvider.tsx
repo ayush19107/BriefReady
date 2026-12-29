@@ -1,18 +1,41 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { MAX_REQUEST_CHARS, STORAGE_KEYS } from "@/lib/constants";
-import { getSampleById } from "@/lib/samples";
+import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS, STORAGE_KEYS } from "@/lib/constants";
+import { findMatchingSampleByText, getSampleById } from "@/lib/samples";
+import { AnalyzeApiResponseSchema } from "@/lib/schemas";
 import { readStorage, writeStorage } from "@/lib/storage";
-import type { BriefEditsMap, DecisionArea, PersistedBriefState, SampleRequest, ThemeMode } from "@/lib/types";
+import type {
+  AnalysisErrorCode,
+  AnalysisMeta,
+  BriefEditsMap,
+  BriefItem,
+  DecisionArea,
+  PersistedBriefState,
+  ThemeMode,
+} from "@/lib/types";
+
+const DEFAULT_META: AnalysisMeta = {
+  status: "idle",
+  source: null,
+  discardedCount: 0,
+  nonProjectReason: "",
+  errorCode: null,
+  errorMessage: "",
+  sampleTitle: null,
+};
 
 const DEFAULT_STATE: PersistedBriefState = {
   activeSampleId: null,
   requestText: "",
+  items: [],
+  analysisMeta: DEFAULT_META,
   edits: {},
   checkedIds: [],
   replyDraft: "",
 };
+
+export type AnalyzeOutcome = "ok" | "not_project_request" | "sample_fallback" | "error";
 
 interface BriefContextValue {
   hydrated: boolean;
@@ -20,10 +43,13 @@ interface BriefContextValue {
   toggleTheme: () => void;
   requestText: string;
   setRequestText: (value: string) => void;
-  activeSample: SampleRequest | null;
   activeSampleId: string | null;
-  isCustomText: boolean;
+  items: BriefItem[];
+  analysisMeta: AnalysisMeta;
+  isAnalyzing: boolean;
   selectSample: (sampleId: string) => void;
+  loadSavedSampleResult: (sampleId: string) => void;
+  analyzeRequest: (textOverride?: string) => Promise<AnalyzeOutcome>;
   clearWorkspace: () => void;
   edits: BriefEditsMap;
   saveEdit: (area: DecisionArea, value: string) => void;
@@ -51,10 +77,23 @@ function applyThemeClass(theme: ThemeMode) {
   document.documentElement.classList.toggle("dark", theme === "dark");
 }
 
+function makeErrorMeta(code: AnalysisErrorCode, message: string): AnalysisMeta {
+  return {
+    status: "error",
+    source: null,
+    discardedCount: 0,
+    nonProjectReason: "",
+    errorCode: code,
+    errorMessage: message,
+    sampleTitle: null,
+  };
+}
+
 export function BriefProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [state, setState] = useState<PersistedBriefState>(DEFAULT_STATE);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   useEffect(() => {
     const initialTheme = getInitialTheme();
@@ -68,6 +107,11 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     setState({
       activeSampleId: safeSample ? safeSample.id : null,
       requestText: safeText,
+      items: Array.isArray(saved.items) ? saved.items : [],
+      analysisMeta:
+        saved.analysisMeta && typeof saved.analysisMeta === "object"
+          ? { ...DEFAULT_META, ...saved.analysisMeta }
+          : DEFAULT_META,
       edits: saved.edits && typeof saved.edits === "object" ? saved.edits : {},
       checkedIds: Array.isArray(saved.checkedIds) ? saved.checkedIds.filter((id) => typeof id === "string") : [],
       replyDraft: typeof saved.replyDraft === "string" ? saved.replyDraft : "",
@@ -94,10 +138,15 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     setState((prev) => {
       const currentSample = getSampleById(prev.activeSampleId);
       const stillMatchesSample = currentSample !== null && currentSample.text === trimmed;
+      const textChanged = prev.requestText !== trimmed;
       return {
         ...prev,
         requestText: trimmed,
         activeSampleId: stillMatchesSample ? prev.activeSampleId : null,
+        analysisMeta:
+          textChanged && prev.analysisMeta.status === "error"
+            ? DEFAULT_META
+            : prev.analysisMeta,
       };
     });
   }, []);
@@ -105,14 +154,183 @@ export function BriefProvider({ children }: { children: ReactNode }) {
   const selectSample = useCallback((sampleId: string) => {
     const sample = getSampleById(sampleId);
     if (!sample) return;
+    setState((prev) => ({
+      ...prev,
+      activeSampleId: sample.id,
+      requestText: sample.text,
+      analysisMeta:
+        prev.analysisMeta.status === "error" ? DEFAULT_META : prev.analysisMeta,
+    }));
+  }, []);
+
+  const loadSavedSampleResult = useCallback((sampleId: string) => {
+    const sample = getSampleById(sampleId);
+    if (!sample) return;
     setState({
       activeSampleId: sample.id,
       requestText: sample.text,
+      items: sample.items,
+      analysisMeta: {
+        status: "ready",
+        source: "sample",
+        discardedCount: 0,
+        nonProjectReason: "",
+        errorCode: null,
+        errorMessage: "",
+        sampleTitle: sample.title,
+      },
       edits: {},
       checkedIds: [],
       replyDraft: "",
     });
   }, []);
+
+  const analyzeRequest = useCallback(
+    async (textOverride?: string): Promise<AnalyzeOutcome> => {
+      const raw = (textOverride ?? state.requestText).slice(0, MAX_REQUEST_CHARS);
+      const trimmed = raw.trim();
+
+      if (trimmed.length < MIN_REQUEST_CHARS) {
+        setState((prev) => ({
+          ...prev,
+          requestText: raw,
+          analysisMeta: makeErrorMeta(
+            "EMPTY_OR_SHORT",
+            `Please enter at least ${MIN_REQUEST_CHARS} characters before analyzing.`,
+          ),
+        }));
+        return "error";
+      }
+
+      setIsAnalyzing(true);
+      setState((prev) => ({
+        ...prev,
+        requestText: raw,
+        analysisMeta: {
+          ...prev.analysisMeta,
+          errorCode: null,
+          errorMessage: "",
+        },
+      }));
+
+      try {
+        const response = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: trimmed }),
+        });
+
+        const json: unknown = await response.json();
+        const parsed = AnalyzeApiResponseSchema.safeParse(json);
+
+        if (!parsed.success) {
+          setState((prev) => ({
+            ...prev,
+            analysisMeta: makeErrorMeta(
+              "AI_FAILURE",
+              "Received an unexpected response from the server. Your text is saved — please retry.",
+            ),
+          }));
+          return "error";
+        }
+
+        const data = parsed.data;
+        if (data.status === "ok") {
+          setState((prev) => ({
+            ...prev,
+            requestText: raw,
+            activeSampleId: findMatchingSampleByText(trimmed)?.id ?? null,
+            items: data.items,
+            analysisMeta: {
+              status: "ready",
+              source: "ai",
+              discardedCount: data.discardedCount,
+              nonProjectReason: "",
+              errorCode: null,
+              errorMessage: "",
+              sampleTitle: null,
+            },
+            edits: {},
+            checkedIds: [],
+          }));
+          return "ok";
+        }
+
+        if (data.status === "not_project_request") {
+          setState((prev) => ({
+            ...prev,
+            requestText: raw,
+            activeSampleId: null,
+            items: [],
+            analysisMeta: {
+              status: "not_project_request",
+              source: "ai",
+              discardedCount: 0,
+              nonProjectReason: data.nonProjectReason,
+              errorCode: null,
+              errorMessage: "",
+              sampleTitle: null,
+            },
+            edits: {},
+            checkedIds: [],
+          }));
+          return "not_project_request";
+        }
+
+        // Handle error codes cleanly.
+        if (data.code === "NO_API_KEY") {
+          const matchedSample = findMatchingSampleByText(trimmed);
+          if (matchedSample) {
+            setState({
+              activeSampleId: matchedSample.id,
+              requestText: matchedSample.text,
+              items: matchedSample.items,
+              analysisMeta: {
+                status: "ready",
+                source: "sample",
+                discardedCount: 0,
+                nonProjectReason: "",
+                errorCode: null,
+                errorMessage: "",
+                sampleTitle: matchedSample.title,
+              },
+              edits: {},
+              checkedIds: [],
+              replyDraft: "",
+            });
+            return "sample_fallback";
+          }
+
+          setState((prev) => ({
+            ...prev,
+            analysisMeta: makeErrorMeta(
+              "NO_API_KEY",
+              "No Gemini API key is configured on this server. Saved sample results are available only for the three matching sample requests.",
+            ),
+          }));
+          return "error";
+        }
+
+        setState((prev) => ({
+          ...prev,
+          analysisMeta: makeErrorMeta(data.code, data.message),
+        }));
+        return "error";
+      } catch {
+        setState((prev) => ({
+          ...prev,
+          analysisMeta: makeErrorMeta(
+            "AI_FAILURE",
+            "Network error while analyzing your request. Your text is saved — please retry.",
+          ),
+        }));
+        return "error";
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [state.requestText],
+  );
 
   const clearWorkspace = useCallback(() => {
     setState(DEFAULT_STATE);
@@ -165,11 +383,6 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const activeSample = useMemo(() => getSampleById(state.activeSampleId), [state.activeSampleId]);
-  const isCustomText = useMemo(
-    () => state.requestText.trim().length > 0 && activeSample === null,
-    [state.requestText, activeSample],
-  );
   const checkedIds = useMemo(() => new Set(state.checkedIds), [state.checkedIds]);
 
   const value = useMemo<BriefContextValue>(
@@ -179,10 +392,13 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       requestText: state.requestText,
       setRequestText,
-      activeSample,
       activeSampleId: state.activeSampleId,
-      isCustomText,
+      items: state.items,
+      analysisMeta: state.analysisMeta,
+      isAnalyzing,
       selectSample,
+      loadSavedSampleResult,
+      analyzeRequest,
       clearWorkspace,
       edits: state.edits,
       saveEdit,
@@ -199,12 +415,15 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       state.requestText,
       state.activeSampleId,
+      state.items,
+      state.analysisMeta,
       state.edits,
       state.replyDraft,
+      isAnalyzing,
       setRequestText,
-      activeSample,
-      isCustomText,
       selectSample,
+      loadSavedSampleResult,
+      analyzeRequest,
       clearWorkspace,
       saveEdit,
       clearEdit,

@@ -286,3 +286,13 @@ export function getSampleById(id: string | null | undefined): SampleRequest | nu
   if (!id) return null;
   return SAMPLE_REQUESTS.find((sample) => sample.id === id) ?? null;
 }
+
+export function findMatchingSampleByText(text: string): SampleRequest | null {
+  const normalized = text.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normalized) return null;
+  return (
+    SAMPLE_REQUESTS.find(
+      (sample) => sample.text.replace(/\s+/g, " ").trim().toLowerCase() === normalized,
+    ) ?? null
+  );
+}
