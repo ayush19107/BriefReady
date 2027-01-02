@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { BasicModeBanner } from "@/components/BasicModeBanner";
 import { useBrief } from "@/components/BriefProvider";
 import { CopyButton } from "@/components/CopyButton";
 import { EmptyState } from "@/components/EmptyState";
@@ -44,6 +45,8 @@ export function BriefScreen() {
     hydrated,
     items,
     analysisMeta,
+    isAnalyzing,
+    retryWithAI,
     loadSavedSampleResult,
     edits,
     saveEdit,
@@ -100,9 +103,10 @@ export function BriefScreen() {
   );
 
   const isSample = analysisMeta.source === "sample";
+  const isBasicMode = analysisMeta.source === "basic";
   const briefCopyText = useMemo(
-    () => formatBriefText(briefRows, briefTitle, { isSample }),
-    [briefRows, briefTitle, isSample],
+    () => formatBriefText(briefRows, briefTitle, { isSample, isBasicMode }),
+    [briefRows, briefTitle, isSample, isBasicMode],
   );
   const checklistCopyText = useMemo(
     () => formatChecklistItemsText(checklist, { isSample }),
@@ -216,6 +220,7 @@ export function BriefScreen() {
   function handleDownloadMarkdown() {
     const markdown = formatBriefMarkdown(briefRows, briefTitle, {
       isSample,
+      isBasicMode,
       checklist,
       questionsText: questionsCopyText,
     });
@@ -346,7 +351,15 @@ export function BriefScreen() {
           </div>
         </div>
 
-        <SampleNotice meta={analysisMeta} onBlue />
+        {isBasicMode ? (
+          <BasicModeBanner
+            isRetrying={isAnalyzing}
+            onRetryWithAI={() => void retryWithAI()}
+            onBlue
+          />
+        ) : (
+          <SampleNotice meta={analysisMeta} onBlue />
+        )}
       </section>
 
       {/* Right paper panel: Reply updates + Editable brief rows + Checklist + Open questions */}
@@ -388,7 +401,7 @@ export function BriefScreen() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-[18px] font-semibold text-ink">{row.title}</h3>
-                      <StatusChip label={row.label} />
+                      <StatusChip label={row.label} basicMode={isBasicMode} />
                       {row.editedByUser ? <EditedByYouChip /> : null}
                     </div>
 
@@ -670,7 +683,7 @@ export function BriefScreen() {
                               <span className="text-sm font-semibold text-ink">
                                 {AREA_META[item.area].title} · Priority {AREA_META[item.area].priority}
                               </span>
-                              <StatusChip label={item.label} />
+                              <StatusChip label={item.label} basicMode={isBasicMode} />
                               {editedText ? <EditedByYouChip /> : null}
                             </div>
 

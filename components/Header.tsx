@@ -35,9 +35,11 @@ export function Header() {
   const currentStepIndex = STEPS.find((step) => step.href === pathname)?.index ?? 1;
   const badgeText =
     analysisMeta.status === "ready"
-      ? analysisMeta.source === "sample"
-        ? "Sample"
-        : "Verified"
+      ? analysisMeta.source === "basic"
+        ? "Basic mode"
+        : analysisMeta.source === "sample"
+          ? "Sample"
+          : "Verified"
       : null;
 
   return (
@@ -61,7 +63,9 @@ export function Header() {
                 className="brut-tag hidden sm:inline-flex"
                 style={{
                   ["--c" as string]:
-                    analysisMeta.source === "sample" ? "var(--hm)" : "var(--yes)",
+                    analysisMeta.source === "basic" || analysisMeta.source === "sample"
+                      ? "var(--hm)"
+                      : "var(--yes)",
                 }}
               >
                 {badgeText}

@@ -16,7 +16,7 @@ export type ItemLabel = "Confirmed" | "Unclear" | "Missing";
 
 export type ItemSource = "request" | "reply" | "user";
 
-export type AnalysisSource = "ai" | "sample";
+export type AnalysisSource = "ai" | "sample" | "basic";
 
 export type AnalysisErrorCode =
   | "EMPTY_OR_SHORT"

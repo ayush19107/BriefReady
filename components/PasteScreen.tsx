@@ -21,6 +21,7 @@ export function PasteScreen() {
     activeSampleId,
     selectSample,
     analyzeRequest,
+    continueInBasicMode,
     isAnalyzing,
     analysisMeta,
     clearWorkspace,
@@ -117,15 +118,32 @@ export function PasteScreen() {
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <p>{errorMessage}</p>
                 </div>
-                {analysisMeta.errorCode === "RATE_LIMIT" || analysisMeta.errorCode === "AI_FAILURE" ? (
-                  <button
-                    type="button"
-                    onClick={() => void runAnalyze()}
-                    disabled={isAnalyzing}
-                    className="border-2 border-[#12131a] bg-white px-3 py-1 text-xs font-semibold text-[#12131a] hover:bg-[#d8ff4a]"
-                  >
-                    Retry
-                  </button>
+                {analysisMeta.errorCode === "RATE_LIMIT" ||
+                analysisMeta.errorCode === "AI_FAILURE" ||
+                analysisMeta.errorCode === "NO_API_KEY" ? (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {analysisMeta.errorCode !== "NO_API_KEY" ? (
+                      <button
+                        type="button"
+                        onClick={() => void runAnalyze()}
+                        disabled={isAnalyzing}
+                        className="border-2 border-[#12131a] bg-white px-3 py-1 text-xs font-semibold text-[#12131a] hover:bg-[#d8ff4a]"
+                      >
+                        Retry
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        continueInBasicMode();
+                        router.push("/review");
+                      }}
+                      disabled={isAnalyzing}
+                      className="border-2 border-[#12131a] bg-[#ffc233] px-3 py-1 text-xs font-semibold text-[#12131a] hover:bg-[#d8ff4a]"
+                    >
+                      Continue in basic mode
+                    </button>
+                  </div>
                 ) : null}
               </div>
             ) : null}
