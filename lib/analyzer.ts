@@ -28,6 +28,24 @@ function createMissingItem(area: DecisionArea): BriefItem {
   };
 }
 
+const RESTRICTIVE_TERM_REGEX = /\b(only|no code|never|not|without|cannot|can't|don't|do not|won't)\b/i;
+
+/**
+ * General cross-claim check: if a single area has 2+ surviving claims where
+ * at least one contains a restrictive/exclusion marker ("only", "no code",
+ * "never", "not", etc.) and another makes a separate claim in the same area,
+ * mark the area's items Unclear so contradictions are never silently Confirmed.
+ */
+function hasRestrictiveAreaConflict(areaItems: BriefItem[]): boolean {
+  if (areaItems.length < 2) return false;
+  const hasRestrictive = areaItems.some((item) => RESTRICTIVE_TERM_REGEX.test(item.quote));
+  if (!hasRestrictive) return false;
+
+  // Compare distinct non-identical spans.
+  const distinctQuotes = new Set(areaItems.map((item) => `${item.start}:${item.end}`));
+  return distinctQuotes.size >= 2;
+}
+
 /**
  * Applies BriefReady's deterministic verification and label logic to a
  * validated AI response. Code decides every label — never the AI.
@@ -37,7 +55,8 @@ function createMissingItem(area: DecisionArea): BriefItem {
  * 2. Quote not found in source -> discard claim.
  * 3. Quote has vague term OR sentence clause has hedge OR AI marked ambiguous -> Unclear.
  * 4. Otherwise -> Confirmed.
- * 5. Area has no surviving item -> create Missing item with fixed question.
+ * 5. Cross-claim restrictive conflict within the same area -> Unclear.
+ * 6. Area has no surviving item -> create Missing item with fixed question.
  */
 export function verifyAnalysis(
   sourceText: string,
@@ -103,6 +122,19 @@ export function verifyAnalysis(
     const areaItems = surviving.filter((item) => item.area === area);
     if (areaItems.length === 0) {
       items.push(createMissingItem(area));
+      continue;
+    }
+
+    if (hasRestrictiveAreaConflict(areaItems)) {
+      const meta = AREA_META[area];
+      for (const item of areaItems) {
+        items.push({
+          ...item,
+          label: "Unclear",
+          question: item.question || meta.missingQuestion,
+          options: item.options.length > 0 ? item.options : meta.missingOptions.slice(0, 3),
+        });
+      }
     } else {
       items.push(...areaItems);
     }

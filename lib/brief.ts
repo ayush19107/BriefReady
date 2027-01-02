@@ -88,12 +88,18 @@ export function buildChecklist(items: BriefItem[]): ChecklistEntry[] {
 export function formatBriefText(
   rows: BriefRow[],
   title: string,
-  options?: { isSample?: boolean },
+  options?: { isSample?: boolean; isBasicMode?: boolean },
 ): string {
-  const suffix = options?.isSample ? " (Sample)" : "";
+  const suffix = options?.isBasicMode
+    ? " (Basic mode: no AI analysis)"
+    : options?.isSample
+      ? " (Sample)"
+      : "";
   const lines = [`Project Brief — ${title}${suffix}`, ""];
   for (const row of rows) {
-    const tags: string[] = [row.label];
+    const displayLabel =
+      options?.isBasicMode && row.label === "Missing" ? "Open question" : row.label;
+    const tags: string[] = [displayLabel];
     if (row.editedByUser) tags.push(EDITED_BY_YOU_LABEL);
     lines.push(`${row.title} [${tags.join(" · ")}]`);
     lines.push(row.displayText);
@@ -163,11 +169,16 @@ export function formatBriefMarkdown(
   title: string,
   options?: {
     isSample?: boolean;
+    isBasicMode?: boolean;
     checklist?: Array<{ text: string; checked: boolean; editedByUser: boolean }>;
     questionsText?: string;
   },
 ): string {
-  const suffix = options?.isSample ? " (Sample data)" : "";
+  const suffix = options?.isBasicMode
+    ? " (Basic mode: no AI analysis)"
+    : options?.isSample
+      ? " (Sample data)"
+      : "";
   const lines: string[] = [
     `# Project Brief — ${title}${suffix}`,
     "",
@@ -178,7 +189,9 @@ export function formatBriefMarkdown(
   ];
 
   for (const row of rows) {
-    const tags: string[] = [row.label];
+    const displayLabel =
+      options?.isBasicMode && row.label === "Missing" ? "Open question" : row.label;
+    const tags: string[] = [displayLabel];
     if (row.editedByUser) tags.push(EDITED_BY_YOU_LABEL);
     lines.push(`### ${row.title} \`${tags.join(" · ")}\``);
     lines.push("");

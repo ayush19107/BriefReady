@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { getSortedQuestions } from "@/lib/areas";
+import { runBasicMode } from "@/lib/basic-mode";
 import {
   addChecklistItem as addChecklistItemPure,
   removeChecklistItem as removeChecklistItemPure,
@@ -78,6 +79,8 @@ interface BriefContextValue {
   selectSample: (sampleId: string) => void;
   loadSavedSampleResult: (sampleId: string) => void;
   analyzeRequest: (textOverride?: string) => Promise<AnalyzeOutcome>;
+  continueInBasicMode: (textOverride?: string) => void;
+  retryWithAI: () => Promise<AnalyzeOutcome>;
   processReply: (rawOverride?: string) => Promise<void>;
   resolveConflict: (conflictId: string, decision: "keep_old" | "use_new") => void;
   resolveAddition: (additionId: string, decision: "approve" | "leave_out") => void;
@@ -438,6 +441,114 @@ export function BriefProvider({ children }: { children: ReactNode }) {
     [state.requestText],
   );
 
+  const continueInBasicMode = useCallback(
+    (textOverride?: string) => {
+      const raw = (textOverride ?? state.requestText).slice(0, MAX_REQUEST_CHARS);
+      const basicItems = runBasicMode(raw.trim());
+      setReplyNotice("");
+      setReplyError("");
+      setState((prev) => ({
+        ...prev,
+        requestText: raw,
+        activeSampleId: null,
+        items: basicItems,
+        analysisMeta: {
+          status: "ready",
+          source: "basic",
+          discardedCount: 0,
+          nonProjectReason: "",
+          errorCode: null,
+          errorMessage: "",
+          sampleTitle: null,
+        },
+        checklist: [
+          ...seedChecklistFromItems(basicItems),
+          ...prev.checklist.filter((entry) => entry.editedByUser),
+        ],
+        selectedQuestionIds: defaultSelectedQuestionIds(basicItems),
+      }));
+    },
+    [state.requestText],
+  );
+
+  const retryWithAI = useCallback(async (): Promise<AnalyzeOutcome> => {
+    const raw = state.requestText.slice(0, MAX_REQUEST_CHARS);
+    const trimmed = raw.trim();
+    if (trimmed.length < MIN_REQUEST_CHARS) return "error";
+
+    setIsAnalyzing(true);
+    setReplyError("");
+    setReplyNotice("");
+
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: trimmed }),
+      });
+      const json: unknown = await response.json();
+      const parsed = AnalyzeApiResponseSchema.safeParse(json);
+
+      if (!parsed.success || parsed.data.status === "error") {
+        const message = parsed.success && parsed.data.status === "error"
+          ? parsed.data.message
+          : "AI is still unavailable. Staying in basic mode with your edits preserved.";
+        setReplyError(message);
+        return "error";
+      }
+
+      if (parsed.data.status === "not_project_request") {
+        const nonProjectReason = parsed.data.nonProjectReason;
+        setState((prev) => ({
+          ...prev,
+          items: [],
+          analysisMeta: {
+            status: "not_project_request",
+            source: "ai",
+            discardedCount: 0,
+            nonProjectReason,
+            errorCode: null,
+            errorMessage: "",
+            sampleTitle: null,
+          },
+        }));
+        return "not_project_request";
+      }
+
+      const aiItems = parsed.data.items;
+      const discardedCount = parsed.data.discardedCount;
+      setState((prev) => ({
+        ...prev,
+        items: aiItems,
+        analysisMeta: {
+          status: "ready",
+          source: "ai",
+          discardedCount,
+          nonProjectReason: "",
+          errorCode: null,
+          errorMessage: "",
+          sampleTitle: null,
+        },
+        // Keep ALL user edits intact when upgrading from Basic mode to AI!
+        edits: prev.edits,
+        checklist: [
+          ...seedChecklistFromItems(aiItems),
+          ...prev.checklist.filter((entry) => entry.editedByUser),
+        ],
+        questionEdits: prev.questionEdits,
+        selectedQuestionIds: defaultSelectedQuestionIds(aiItems),
+        replyDraft: prev.replyDraft,
+      }));
+      setReplyNotice("AI analysis complete. Your edits were preserved.");
+      return "ok";
+    } catch {
+      setReplyError("Network error while retrying AI. Staying in basic mode with your edits saved.");
+      return "error";
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }, [state.requestText]);
+
   const processReply = useCallback(
     async (rawOverride?: string): Promise<void> => {
       const replyText = (rawOverride ?? state.replyDraft).trim();
@@ -777,6 +888,8 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       selectSample,
       loadSavedSampleResult,
       analyzeRequest,
+      continueInBasicMode,
+      retryWithAI,
       processReply,
       resolveConflict,
       resolveAddition,
@@ -827,6 +940,8 @@ export function BriefProvider({ children }: { children: ReactNode }) {
       selectSample,
       loadSavedSampleResult,
       analyzeRequest,
+      continueInBasicMode,
+      retryWithAI,
       processReply,
       resolveConflict,
       resolveAddition,

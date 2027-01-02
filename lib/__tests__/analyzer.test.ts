@@ -190,4 +190,66 @@ describe("verifyAnalysis with recorded AI responses", () => {
     const deadline = result.items.find((i) => i.area === "deadline");
     expect(deadline?.label).toBe("Confirmed");
   });
+
+  it("downgrades conflicting restrictive claims in the same area to Unclear even if AI says ambiguous=false", () => {
+    const source =
+      "Deliver only Figma designs, no code. Also deploy the finished production website to our domain by 1 May.";
+    const result = verifyAnalysis(source, {
+      isProjectRequest: true,
+      nonProjectReason: "",
+      claims: [
+        {
+          area: "deliverables",
+          detail: "Only Figma designs, no code",
+          quote: "Deliver only Figma designs, no code.",
+          ambiguous: false,
+          question: "",
+          options: [],
+        },
+        {
+          area: "deliverables",
+          detail: "Deploy finished production website",
+          quote: "deploy the finished production website",
+          ambiguous: false,
+          question: "",
+          options: [],
+        },
+      ],
+    });
+
+    const deliverables = result.items.filter((i) => i.area === "deliverables");
+    expect(deliverables).toHaveLength(2);
+    expect(deliverables.every((i) => i.label === "Unclear")).toBe(true);
+    expect(deliverables.every((i) => i.question.length > 0)).toBe(true);
+  });
+
+  it("keeps non-contradictory multiple claims in the same area as Confirmed", () => {
+    const source = "Include Home and About pages. Also include a Contact form.";
+    const result = verifyAnalysis(source, {
+      isProjectRequest: true,
+      nonProjectReason: "",
+      claims: [
+        {
+          area: "pages_and_features",
+          detail: "Home and About pages",
+          quote: "Home and About pages",
+          ambiguous: false,
+          question: "",
+          options: [],
+        },
+        {
+          area: "pages_and_features",
+          detail: "Contact form",
+          quote: "Contact form",
+          ambiguous: false,
+          question: "",
+          options: [],
+        },
+      ],
+    });
+
+    const pages = result.items.filter((i) => i.area === "pages_and_features");
+    expect(pages).toHaveLength(2);
+    expect(pages.every((i) => i.label === "Confirmed")).toBe(true);
+  });
 });

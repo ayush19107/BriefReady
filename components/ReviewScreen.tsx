@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, CheckCircle2, CircleSlash2, MessageSquareOff } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, CircleSlash2, HelpCircle, MessageSquareOff } from "lucide-react";
+import { BasicModeBanner } from "@/components/BasicModeBanner";
 import { useBrief } from "@/components/BriefProvider";
 import { EmptyState } from "@/components/EmptyState";
 import { ProgressMeter } from "@/components/ProgressMeter";
@@ -23,6 +24,9 @@ export function ReviewScreen() {
     analysisMeta,
     isAnalyzing,
     analyzeRequest,
+    continueInBasicMode,
+    retryWithAI,
+    replyError,
     loadSavedSampleResult,
   } = useBrief();
 
@@ -93,6 +97,13 @@ export function ReviewScreen() {
                 {isAnalyzing ? "Retrying..." : "Retry analysis"}
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => continueInBasicMode()}
+              className="border-2 border-[#12131a] bg-[#ffc233] px-4 py-2 text-sm font-semibold text-[#12131a] shadow-[4px_4px_0_#12131a] hover:bg-[#d8ff4a]"
+            >
+              Continue in basic mode
+            </button>
             <Link href="/" className="brut-btn-on-blue">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Edit request</span>
@@ -208,7 +219,22 @@ export function ReviewScreen() {
           </Link>
         </div>
 
-        <SampleNotice meta={analysisMeta} onBlue />
+        {analysisMeta.source === "basic" ? (
+          <div className="space-y-2">
+            <BasicModeBanner
+              isRetrying={isAnalyzing}
+              onRetryWithAI={() => void retryWithAI()}
+              onBlue
+            />
+            {replyError ? (
+              <p role="alert" className="text-xs font-semibold text-[#d8ff4a]">
+                {replyError}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <SampleNotice meta={analysisMeta} onBlue />
+        )}
       </section>
 
       {/* Right paper panel: decision area rows */}
@@ -229,19 +255,21 @@ export function ReviewScreen() {
             >
               All ({items.length})
             </button>
-            <button
-              type="button"
-              aria-pressed={filter === "Confirmed"}
-              onClick={() => setFilter("Confirmed")}
-              className={`inline-flex items-center gap-1.5 border-2 px-3 py-1 text-sm font-semibold ${
-                filter === "Confirmed"
-                  ? "border-[#12131a] bg-[#d8ff4a] text-[#12131a]"
-                  : "border-line bg-transparent text-ink hover:border-ink"
-              }`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Confirmed ({counts.Confirmed})</span>
-            </button>
+            {analysisMeta.source !== "basic" ? (
+              <button
+                type="button"
+                aria-pressed={filter === "Confirmed"}
+                onClick={() => setFilter("Confirmed")}
+                className={`inline-flex items-center gap-1.5 border-2 px-3 py-1 text-sm font-semibold ${
+                  filter === "Confirmed"
+                    ? "border-[#12131a] bg-[#d8ff4a] text-[#12131a]"
+                    : "border-line bg-transparent text-ink hover:border-ink"
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Confirmed ({counts.Confirmed})</span>
+              </button>
+            ) : null}
             <button
               type="button"
               aria-pressed={filter === "Unclear"}
@@ -261,12 +289,23 @@ export function ReviewScreen() {
               onClick={() => setFilter("Missing")}
               className={`inline-flex items-center gap-1.5 border-2 px-3 py-1 text-sm font-semibold ${
                 filter === "Missing"
-                  ? "border-[#12131a] bg-[#ff8a78] text-[#12131a]"
+                  ? analysisMeta.source === "basic"
+                    ? "border-[#12131a] bg-line text-[#12131a]"
+                    : "border-[#12131a] bg-[#ff8a78] text-[#12131a]"
                   : "border-line bg-transparent text-ink hover:border-ink"
               }`}
             >
-              <CircleSlash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Missing ({counts.Missing})</span>
+              {analysisMeta.source === "basic" ? (
+                <>
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Open question ({counts.Missing})</span>
+                </>
+              ) : (
+                <>
+                  <CircleSlash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Missing ({counts.Missing})</span>
+                </>
+              )}
             </button>
           </div>
 
@@ -316,7 +355,10 @@ export function ReviewScreen() {
                           {item.quote ? `Client wrote “${item.quote}”` : "Not mentioned"}
                         </small>
                       </span>
-                      <StatusChip label={item.label} />
+                      <StatusChip
+                        label={item.label}
+                        basicMode={analysisMeta.source === "basic"}
+                      />
                     </button>
 
                     {isOpen ? (
