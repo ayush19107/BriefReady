@@ -630,7 +630,7 @@ export function BriefScreen() {
               {/* Live chat bubble preview before copying */}
               <div className="space-y-1.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-soft">
-                  Client message preview (before copying)
+                  Client message preview (before copying) | To select a answer from given option, click on the option
                 </p>
                 {questionsCopyText ? (
                   <div className="chat-bubble" aria-live="polite">
