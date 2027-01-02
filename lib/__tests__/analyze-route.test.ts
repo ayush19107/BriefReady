@@ -138,4 +138,49 @@ describe("POST /api/analyze and Gemini retry logic", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: false, code: "RATE_LIMIT" });
   });
+
+  it("retries once on transient HTTP 502 and succeeds on the second attempt", async () => {
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        isProjectRequest: true,
+                        nonProjectReason: "",
+                        claims: [
+                          {
+                            area: "deadline",
+                            detail: "Live by 10 March",
+                            quote: "live by 10 March",
+                            ambiguous: false,
+                            question: "",
+                            options: [],
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const result = await analyzeWithGemini("5-page portfolio, live by 10 March.", {
+      config: { apiKey: "test-key", model: "gemini-test" },
+      fetchImpl: mockFetch,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(result.ok).toBe(true);
+  });
 });
